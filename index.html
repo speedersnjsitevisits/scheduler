@@ -297,7 +297,7 @@ const storeNames=ids=>ids.map(i=>S.stores[i]&&S.stores[i].name).filter(Boolean).
 function parseCSV(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^\uFEFF/,'');for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()!==''))}
 function csvObjs(txt){const r=parseCSV(txt);if(!r.length)return[];const h=r[0].map(x=>x.trim().toLowerCase().replace(/[^a-z0-9]/g,''));return r.slice(1).map((v,i)=>{const o={_line:i+2};h.forEach((k,j)=>{if(k)o[k]=(v[j]||'').trim()});return o})}
 const pick=(o,...ks)=>{for(const k of ks)if(o[k])return o[k];return ''};
-const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT'};
+const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT'};
 for(const r of ROLES){JOB_ALIAS[r.k.toLowerCase()]=r.k;JOB_ALIAS[r.n.toLowerCase().replace(/[^a-z0-9]/g,'')]=r.k}
 const jobOf=t=>JOB_ALIAS[(t||'').toLowerCase().replace(/[^a-z0-9]/g,'')]||null;
 const splitList=t=>(t||'').split(/[;,|]+|\s\/\s/).map(x=>x.trim()).filter(Boolean);
@@ -315,7 +315,7 @@ function planEmp(rows){const plan={kind:'emp',stores:{},newStores:[],add:0,upd:0
   const st=storeByName(sn);
   if(st&&!canManage(st.id)){plan.skip.push(`Line ${o._line}: ${sn} isn't one of your stores`);continue}
   if(!st&&!S.owner){plan.skip.push(`Line ${o._line}: no store named "${sn}"`);continue}
-  const mjRaw=pick(o,'mainjob','job','position','primaryjob','title'),mj=jobOf(mjRaw);
+  const mjRaw=pick(o,'mainjob','job','position','primaryjob','title','role'),mj=jobOf(mjRaw);
   if(mjRaw&&!mj){plan.skip.push(`Line ${o._line}: "${mjRaw}" isn't a job the scheduler knows`);continue}
   const others=splitList(pick(o,'otherjobs','roles','jobs','backupjobs')).map(t=>({t,k:jobOf(t)})),bad=others.find(x=>!x.k);
   if(bad){plan.skip.push(`Line ${o._line}: "${bad.t}" isn't a job the scheduler knows`);continue}
@@ -356,7 +356,7 @@ async function readCsv(input,kind){const f=input.files&&input.files[0];input.val
  let txt;try{txt=await f.text()}catch(e){toast("Couldn't open that file");return}
  if(/\.xlsx?$/i.test(f.name)||txt.startsWith('PK')){toast('That looks like an Excel file. In Excel use File › Save As › CSV, then upload that');return}
  const rows=csvObjs(txt);if(!rows.length){toast('That file is empty');return}
- const plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
+ let plan;if(kind==='here'){const st=store();if(!st)return;const other=[];const rr=rows.filter(o=>{const sn=pick(o,'store','storename','location','site');if(sn&&normName(sn)!==normName(st.name)){other.push(o._line);return false}o.store=st.name;return true});plan=planEmp(rr);if(other.length)plan.skip.unshift(`${other.length} line${other.length===1?'':'s'} for other stores skipped. This upload only adds to ${st.name}`)}else plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
 function importForm(sh){const P=sh.plan,n=P.kind==='emp'?Object.keys(P.stores).length:P.people.length;
  const sum=P.kind==='emp'?`${P.add+P.upd?`<p><b>${P.add}</b> new employee${P.add===1?'':'s'} and <b>${P.upd}</b> update${P.upd===1?'':'s'} across <b>${n}</b> store${n===1?'':'s'}.</p>`:'<p>Stores only, no employees in this file.</p>'}${P.newStores.length?`<p><b>${P.newStores.length}</b> new store${P.newStores.length===1?'':'s'} will be created: ${P.newStores.map(esc).join(', ')}. Set each one's budget and hours on its Team tab after.</p>`:''}<p class="note">Employees already on a roster are matched by name and updated. No one is removed.</p>`
   :`<p><b>${n}</b> ${n===1?'person':'people'}: ${P.people.filter(p=>p.role==='rm').length} regional manager${P.people.filter(p=>p.role==='rm').length===1?'':'s'}, ${P.people.filter(p=>p.role==='gm').length} GM${P.people.filter(p=>p.role==='gm').length===1?'':'s'}.</p><p class="note">GMs get exactly the stores in the file. For regional managers, the stores become their starting <b>My stores</b> view. People not in the file aren't changed.</p>`;
@@ -563,7 +563,7 @@ function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  const hrsRows=[0,1,2,3,4,5,6].map(i=>{const wd=wdOf(i),h=(st.hours||[])[wd]||{};return `<div class="row"><b style="width:44px">${WD[wd]}</b><span class="sp">${timeSel('h-o-'+wd,h.open)}</span><span class="sp">${timeSel('h-c-'+wd,h.close)}</span></div>`}).join('');
  return `<h2>Team</h2><p class="note">Name, main job, max hours and availability. Sorted by main job, the same order as the schedule.</p>
  <div class="list">${team(st).map((e,i,a)=>`${multi(st)&&(i===0||homeDept(a[i-1])!==homeDept(e))?`<h3 style="margin:10px 0 2px">${DN[homeDept(e)]}</h3>`:''}<button class="emp" data-act="editEmp" data-id="${e.id}"><span class="chip c-mute job">${mainJob(e)==='GMD'?'GM':mainJob(e)}</span><div class="sp"><b>${esc(e.name)}</b><div class="r">${e.pay==='Salary'?'Salary':esc((e.roles||[]).join(', ')||'No roles set')}${(e.off||[]).length?' · off '+e.off.map(d=>WD[d]).join(', '):''}${e.notes?' · '+esc(e.notes):''}</div></div><span class="num">${e.max||'—'}<small class="note"> max</small></span></button>`).join('')||'<div class="empty">No one on the roster yet.</div>'}</div>
- ${S.canWrite?'<div class="row" style="margin-top:10px"><button class="btn pri" data-act="editEmp" data-id="">+ Add employee</button></div>':''}
+ ${S.canWrite?'<div class="row" style="margin-top:10px"><button class="btn pri" data-act="editEmp" data-id="">+ Add employee</button><button class="btn" data-act="csvPick" data-k="here">Upload employees (CSV)</button><button class="btn" data-act="tpl" data-k="emp">Template</button></div>':''}
  <div class="box"><h3>Store settings</h3><div style="display:grid;gap:12px;margin-top:10px">
  <label class="lbl">Store name<input id="s-name" value="${esc(st.name)}"${dis}></label>
  <div class="lbl">Departments<small>Check what this store runs. Express, Full service and Detail share one car wash budget. Lube is kept separate, with its own budget, hours and staffing. A lube-only site can turn Express off.</small></div>
@@ -706,7 +706,7 @@ let toastT;function toast(msg){clearTimeout(toastT);let t=document.querySelector
 /* ---------- events ---------- */
 document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id&&t.id.startsWith('d-on-')){saveSettings();return}
- if(t.id==='csv-emp'||t.id==='csv-ppl'){readCsv(t,t.id==='csv-emp'?'emp':'ppl');return}
+ if(t.id==='csv-emp'||t.id==='csv-ppl'||t.id==='csv-here'){readCsv(t,t.id.slice(4));return}
  if(t.dataset&&t.dataset.ck){const sh=S.sheet;if(!sh)return;if(sh.type==='person')pullPerson();const arr=sh.type==='person'?sh.d.stores:sh.sel,id=t.dataset.ck,n=t.checked?[...new Set([...arr,id])]:arr.filter(x=>x!==id);sh.type==='person'?sh.d.stores=n:sh.sel=n;const cn=$('ck-n');if(cn)cn.textContent=`${n.length} of ${Object.keys(S.stores).length} checked`;return}
  if(t.id==='viewAs'){t.value?startAs(t.value):exitAs();return}
  if(t.id==='storeSel'){S.storeId=t.value;try{localStorage.setItem('sched.store',t.value)}catch(e){}render();return}
@@ -784,7 +784,7 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'newStore':{if(!S.owner)break;const id='store-'+uid(),nn=($('new-name')&&$('new-name').value.trim())||'New store';S.storeId=id;S.tab='team';if(storeByName(nn)){toast('There\'s already a store with that name');S.storeId=storeByName(nn).id;break}saveStore({id,name:nn,...newStoreDefaults(),roster:[]});toast('Store added. Fill in its details below');break}
  case 'anchor':{const k=el.dataset.n==='0'?S.weekKey:keyOf(addDays(fromKey(S.weekKey),-7));S.payAnchor=k;subWeek();render();save('app/config',{weekStartDay:S.weekStartDay,payAnchor:k});toast('Pay periods updated');break}
  }});
-document.body.insertAdjacentHTML('beforeend','<input type="file" id="csv-emp" accept=".csv,text/csv" hidden><input type="file" id="csv-ppl" accept=".csv,text/csv" hidden>');
+document.body.insertAdjacentHTML('beforeend','<input type="file" id="csv-emp" accept=".csv,text/csv" hidden><input type="file" id="csv-ppl" accept=".csv,text/csv" hidden><input type="file" id="csv-here" accept=".csv,text/csv" hidden>');
 render();boot().catch(()=>{S.status='nodb';render()});
 }
 </script>
