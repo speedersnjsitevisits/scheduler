@@ -301,7 +301,8 @@ const EMP_TPL='Store,Name,Main job,Other jobs,Pay,Max hours,Days off,ADP ID,Phon
 const PPL_TPL='Email,Name,Role,Stores\r\ndarius@company.com,Darius,RM,Carteret; Bloomfield 1\r\nsammy@company.com,Sammy Smith,GM,Carteret\r\n';
 function planEmp(rows){const plan={kind:'emp',stores:{},newStores:[],add:0,upd:0,skip:[]};
  for(const o of rows){const sn=pick(o,'store','storename','location','site'),nm=pick(o,'name','employee','employeename','fullname');
-  if(!sn){plan.skip.push(`Line ${o._line}: no store`);continue}if(!nm){plan.skip.push(`Line ${o._line}: no name`);continue}
+  if(!sn){plan.skip.push(`Line ${o._line}: no store`);continue}
+  if(!nm){const ex=storeByName(sn);if(ex||plan.stores['new:'+normName(sn)])continue;if(!S.owner){plan.skip.push(`Line ${o._line}: no name`);continue}plan.stores['new:'+normName(sn)]={id:'store-'+uid(),name:sn.trim(),...newStoreDefaults(),roster:[]};plan.newStores.push(sn.trim());continue}
   const st=storeByName(sn);
   if(st&&!canManage(st.id)){plan.skip.push(`Line ${o._line}: ${sn} isn't one of your stores`);continue}
   if(!st&&!S.owner){plan.skip.push(`Line ${o._line}: no store named "${sn}"`);continue}
@@ -346,13 +347,13 @@ async function readCsv(input,kind){const f=input.files&&input.files[0];input.val
  const rows=csvObjs(txt);if(!rows.length){toast('That file is empty');return}
  const plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
 function importForm(sh){const P=sh.plan,n=P.kind==='emp'?Object.keys(P.stores).length:P.people.length;
- const sum=P.kind==='emp'?`<p><b>${P.add}</b> new employee${P.add===1?'':'s'} and <b>${P.upd}</b> update${P.upd===1?'':'s'} across <b>${n}</b> store${n===1?'':'s'}.</p>${P.newStores.length?`<p><b>${P.newStores.length}</b> new store${P.newStores.length===1?'':'s'} will be created: ${P.newStores.map(esc).join(', ')}. Set each one's budget and hours on its Team tab after.</p>`:''}<p class="note">Employees already on a roster are matched by name and updated. No one is removed.</p>`
+ const sum=P.kind==='emp'?`${P.add+P.upd?`<p><b>${P.add}</b> new employee${P.add===1?'':'s'} and <b>${P.upd}</b> update${P.upd===1?'':'s'} across <b>${n}</b> store${n===1?'':'s'}.</p>`:'<p>Stores only, no employees in this file.</p>'}${P.newStores.length?`<p><b>${P.newStores.length}</b> new store${P.newStores.length===1?'':'s'} will be created: ${P.newStores.map(esc).join(', ')}. Set each one's budget and hours on its Team tab after.</p>`:''}<p class="note">Employees already on a roster are matched by name and updated. No one is removed.</p>`
   :`<p><b>${n}</b> ${n===1?'person':'people'}: ${P.people.filter(p=>p.role==='rm').length} regional manager${P.people.filter(p=>p.role==='rm').length===1?'':'s'}, ${P.people.filter(p=>p.role==='gm').length} GM${P.people.filter(p=>p.role==='gm').length===1?'':'s'}.</p><p class="note">Each person's stores are set to exactly what's in the file. People not in the file aren't changed.</p>`;
  return `<h2>Check this upload</h2><p class="note">${esc(sh.file)}</p>${sum}
  ${P.skip.length?`<div class="box" style="margin:0"><h3>${P.skip.length} line${P.skip.length===1?'':'s'} skipped</h3><ul class="issues">${P.skip.slice(0,40).map(t=>`<li class="warn"><b>Skip</b><span>${esc(t)}</span></li>`).join('')}</ul>${P.skip.length>40?`<p class="note">…and ${P.skip.length-40} more</p>`:''}</div>`:''}
  <div class="row"><button class="btn pri" data-act="doImport"${n?'':' disabled'}>${n?'Upload':'Nothing to upload'}</button><button class="btn" data-act="close">Cancel</button></div>`}
 async function doImport(){const P=S.sheet.plan;S.sheet=null;renderSheet();
- if(P.kind==='emp'){const list=Object.values(P.stores);for(const st of list)await saveStore(st);toast(`Uploaded ${P.add+P.upd} employees to ${list.length} store${list.length===1?'':'s'}`)}
+ if(P.kind==='emp'){const list=Object.values(P.stores);for(const st of list)await saveStore(st);toast(P.add+P.upd?`Uploaded ${P.add+P.upd} employees to ${list.length} store${list.length===1?'':'s'}`:`Added ${list.length} store${list.length===1?'':'s'}`)}
  else{let bad=0;for(const p of P.people){try{await savePerson(p)}catch(e){bad++}}await loadMembers();toast(bad?`${P.people.length-bad} saved, ${bad} couldn't be saved`:`Saved ${P.people.length} ${P.people.length===1?'person':'people'}`)}}
 function uploadBox(){const own=S.owner;return `<div class="box"><h3>Upload employees</h3><p class="note">One row per employee, with a Store column so you can do ${own?'all your stores':'every store you manage'} in one file. ${own?'Store names that don\'t exist yet become new stores.':'Rows for stores you don\'t manage are skipped.'} In Excel, save it as <b>CSV</b>.</p>
  <div class="row"><button class="btn pri" data-act="csvPick" data-k="emp">Upload CSV</button><button class="btn" data-act="tpl" data-k="emp">Download template</button></div>
@@ -559,7 +560,7 @@ function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  <div class="lbl">Lube hours<small>Leave blank on days lube is closed.</small></div>
  ${[0,1,2,3,4,5,6].map(i=>{const wd=wdOf(i),h=hoursFor(st,wd,true)||{};return `<div class="row"><b style="width:44px">${WD[wd]}</b><span class="sp">${timeSel('l-o-'+wd,h.open)}</span><span class="sp">${timeSel('l-c-'+wd,h.close)}</span></div>`}).join('')}
  <p class="note" style="margin:0">Roles: ${ROLES.filter(r=>r.d==='LUBE').map(r=>r.k+' '+r.n).join(', ')}</p></div></div>`:''}
- ${S.canWrite?`<div class="row"><button class="btn pri" data-act="saveStore">Save settings</button>${S.owner?'<span class="sp"></span><button class="btn" data-act="newStore">Add another store</button>':''}</div>`:''}</div></div>
+ ${S.canWrite?`<div class="row"><button class="btn pri" data-act="saveStore">Save settings</button>${S.owner?'<span class="sp"></span><button class="btn del" data-act="delStore">Delete store</button>':''}</div>`:''}</div></div>
  ${accessBox(st)}<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>${S.owner?`<div class="box"><h3>Pay periods</h3><p class="note">Applies to every store.</p><div class="row"><span>The week of <b>${md(fromKey(S.weekKey))}</b> is</span><button class="pk${wkIdx()===0?' on':''}" data-act="anchor" data-n="0">Week 1</button><button class="pk${wkIdx()===1?' on':''}" data-act="anchor" data-n="1">Week 2</button></div></div>`:''}`}
 
 /* ---------- time inputs ---------- */
@@ -698,6 +699,8 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'csvPick':$('csv-'+el.dataset.k).click();break;
  case 'tpl':el.dataset.k==='emp'?dlCsv('employees-template.csv',EMP_TPL):dlCsv('people-template.csv',PPL_TPL);break;
  case 'doImport':doImport();break;
+ case 'delStore':{if(!S.owner||!st)break;if(!confirm(`Delete ${st.name}? Its roster and every schedule for it are removed. This can't be undone.`))break;const id=st.id;
+  Promise.all([SB.from('docs').delete().eq('path','stores/'+id),SB.from('docs').delete().eq('coll','weeks').eq('store',id),SB.from('members').delete().eq('store',id).neq('role','admin')]).then(r=>{if(r.some(x=>x.error)){toast("Couldn't delete it");return}delete S.stores[id];S.storeId=null;pickStore();S.tab='stores';toast(st.name+' deleted');render();loadMembers()});break}
  case 'hubF':S.hubF=el.dataset.v;render();break;
  case 'goStore':S.storeId=el.dataset.id;try{localStorage.setItem('sched.store',S.storeId)}catch(e){}S.tab='week';render();scrollTo(0,0);break;
  case 'editPerson':{const em=el.dataset.em,p=em&&people().find(x=>x.email===em);S.sheet={type:'person',isNew:!p,d:p?clone(p):{email:'',name:'',role:'gm',admin:false,stores:[]}};renderSheet();break}
