@@ -141,7 +141,7 @@ const DN=Object.fromEntries(DEPTS.map(d=>[d.k,d.n]));
 const ROLES=[
  {k:'GMD',n:'GM duties',c:'#3b1287',d:'EXP'},{k:'SL',n:'Site leader',c:'#e0116f',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#d0103a',d:'EXP'},
  {k:'ERO',n:'Entry ride operator',c:'#2563eb',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#1d5b55',d:'EXP'},
- {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#f4909e',d:'FSV'},{k:'FSI',n:'Interior',c:'#a78bfa',d:'FSV',st:1},{k:'FSD',n:'Drying / Secado',c:'#10b981',d:'FSV',st:1},{k:'VAC',n:'Vacuum / Aspiradora',c:'#f97316',d:'FSV',st:1},{k:'WIN',n:'Glass / Vidrios',c:'#67e8f9',d:'FSV',st:1},{k:'TIR',n:'Tire shine / Brillo de llantas',c:'#a3e635',d:'FSV',st:1},{k:'MAT',n:'Mat cleaner / Limpieza de tapetes',c:'#facc15',d:'FSV',st:1},
+ {k:'FS',n:'Full service attendant',c:'#f4909e',d:'FSV'},{k:'FSI',n:'Interior',c:'#a78bfa',d:'FSV',st:1},{k:'FSD',n:'Drying / Secado',c:'#10b981',d:'FSV',st:1},{k:'VAC',n:'Vacuum / Aspiradora',c:'#f97316',d:'FSV',st:1},{k:'WIN',n:'Glass / Vidrios',c:'#67e8f9',d:'FSV',st:1},{k:'TIR',n:'Tire shine / Brillo de llantas',c:'#a3e635',d:'FSV',st:1},{k:'MAT',n:'Mat cleaner / Limpieza de tapetes',c:'#facc15',d:'FSV',st:1},
  {k:'LMG',n:'Lube manager',c:'#042f2e',d:'LUBE'},{k:'LSW',n:'Service writer',c:'#164e63',d:'LUBE'},{k:'LUB',n:'Upper bay tech',c:'#0d9488',d:'LUBE'},{k:'LLB',n:'Lower bay / pit',c:'#115e59',d:'LUBE'},{k:'LT',n:'Lube tech',c:'#0f766e',d:'LUBE'},
  {k:'DTL',n:'Detail lead',c:'#3f6212',d:'DET'},{k:'DT',n:'Detail tech',c:'#65a30d',d:'DET'},
  {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#a8a29e',d:null},{k:'MISC',n:'Other',c:'#475569',d:null}];
@@ -150,7 +150,7 @@ const RD=Object.fromEntries(ROLES.map(r=>[r.k,r.d]));
 const OPEN_ROLES=['TR','MT','MISC'];const STATION=new Set(['FSI','FSD','VAC','WIN','TIR','MAT']);
 const INK=c=>{const h=(c||'#555').replace('#','');const [r,g,b]=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);return (0.299*r+0.587*g+0.114*b)>0.55?'#111':'#fff'};
 const LAB=k=>STATION.has(k)?(ROLES.find(r=>r.k===k)||{}).n||k:k;
-const certOK=(e,r)=>!e||e.pay==='Salary'||OPEN_ROLES.includes(r)||(e.roles||[]).includes(r)||(STATION.has(r)&&(e.roles||[]).some(x=>x==='FS'||x==='FSL'||STATION.has(x)));const MGR_ROLES=['GMD','SL','LMG','LSW'];
+const certOK=(e,r)=>!e||e.pay==='Salary'||OPEN_ROLES.includes(r)||(e.roles||[]).includes(r)||(STATION.has(r)&&(e.roles||[]).some(x=>x==='FS'||STATION.has(x)));const MGR_ROLES=['GMD','SL','LMG','LSW'];
 const JOBS=ROLES.filter(r=>r.d&&!r.st).map(r=>[r.k,r.k==='GMD'?'GM / management':r.n,r.d]);
 const JK=JOBS.map(j=>j[0]);const OT=40,NEAR=20;
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],WDL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -301,7 +301,7 @@ const storeNames=ids=>ids.map(i=>S.stores[i]&&S.stores[i].name).filter(Boolean).
 function parseCSV(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^\uFEFF/,'');for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()!==''))}
 function csvObjs(txt){const r=parseCSV(txt);if(!r.length)return[];const h=r[0].map(x=>x.trim().toLowerCase().replace(/[^a-z0-9]/g,''));return r.slice(1).map((v,i)=>{const o={_line:i+2};h.forEach((k,j)=>{if(k)o[k]=(v[j]||'').trim()});return o})}
 const pick=(o,...ks)=>{for(const k of ks)if(o[k])return o[k];return ''};
-const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT',vac:'VAC',vacuum:'VAC',vacuums:'VAC',window:'WIN',windows:'WIN',glass:'WIN',tire:'TIR',tires:'TIR',tireshine:'TIR',tiredressing:'TIR',mat:'MAT',mats:'MAT',matcleaner:'MAT',matcleaning:'MAT',drying:'FSD',glass:'WIN',interior:'FSI',dry:'FSD',towel:'FSD',towels:'FSD',finish:'FSD'};
+const JOB_ALIAS={fsl:'FS',fulllead:'FS',fullservicelead:'FS',gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT',vac:'VAC',vacuum:'VAC',vacuums:'VAC',window:'WIN',windows:'WIN',glass:'WIN',tire:'TIR',tires:'TIR',tireshine:'TIR',tiredressing:'TIR',mat:'MAT',mats:'MAT',matcleaner:'MAT',matcleaning:'MAT',drying:'FSD',glass:'WIN',interior:'FSI',dry:'FSD',towel:'FSD',towels:'FSD',finish:'FSD'};
 for(const r of ROLES){JOB_ALIAS[r.k.toLowerCase()]=r.k;JOB_ALIAS[r.n.toLowerCase().replace(/[^a-z0-9]/g,'')]=r.k}
 const jobOf=t=>JOB_ALIAS[(t||'').toLowerCase().replace(/[^a-z0-9]/g,'')]||null;
 const splitList=t=>(t||'').split(/[;,|]+|\s\/\s/).map(x=>x.trim()).filter(Boolean);
@@ -403,7 +403,7 @@ async function doImport(){const P=S.sheet.plan;S.sheet=null;renderSheet();
  else{let bad=0;for(const p of P.people){try{await savePerson(p)}catch(e){bad++}}await loadMembers();toast(bad?`${P.people.length-bad} saved, ${bad} couldn't be saved`:`Saved ${P.people.length} ${P.people.length===1?'person':'people'}`)}}
 function uploadBox(){const own=S.owner;return `<div class="box"><h3>Upload employees</h3><p class="note">One row per employee, with a Store column so you can do ${own?'all your stores':'every store you manage'} in one file. ${own?'Store names that don\'t exist yet become new stores.':'Rows for stores you don\'t manage are skipped.'} In Excel, save it as <b>CSV</b>.</p>
  <div class="row"><button class="btn pri" data-act="csvPick" data-k="emp">Upload CSV</button><button class="btn" data-act="tpl" data-k="emp">Download template</button></div>
- <p class="note">Main job can be a code or name: GM, MIT, SL, CSA, ERO, LC, FS, FSL, LT, DT, and so on. Other jobs and days off can be split with ; like <i>Sun; Mon</i>.</p></div>`}
+ <p class="note">Main job can be a code or name: GM, MIT, SL, CSA, ERO, LC, FS, LT, DT, and so on. Other jobs and days off can be split with ; like <i>Sun; Mon</i>.</p></div>`}
 function hubView(){const all=visible(),L=hubList(),mine=(S.myStores||[]).length,f=S.hubF==='mine'&&mine?'mine':'';
  const seg=`<div class="seg"><button class="${f?'':'on'}" data-act="hubF" data-v="">All stores <small>${all.length}</small></button><button class="${f?'on':''}" data-act="hubF" data-v="mine">My stores <small>${mine||'—'}</small></button></div>`;
  const row=x=>{const P=pp(x),wk=week(x.id),iss=issues(x,wk),nb=iss.filter(i=>i.sev==='bad').length,nw=iss.length-nb,pct=P.budget?Math.min(100,P.all/P.budget*100):0;
@@ -580,7 +580,7 @@ function weekView(){const st=store(),wk=week(),start=fromKey(S.weekKey),t=totals
   return `<tr><td class="who">${esc(e.name)}</td>${cells}<td class="n${over?' over':o?' ot':''}">${hrs(h)}${o?' <small>OT</small>':''}</td><td class="n">${e.max||''}</td></tr>`}).join('');
  const foot=`<tr><th>Total</th>${t.byDay.map(v=>`<th>${hrs(v)}</th>`).join('')}<th class="n">${hrs(t.all)}</th><th></th></tr>`;
  const posted=wk.status==='posted';
- return `<div class="kv"><div><span>This week</span><b>${hrs(t.all)}</b></div><div><span>Overtime this week</span><b${ot?' class="ot"':''}>${hrs(ot)}</b></div><div><span>Pay period so far</span><b>${hrs(P.all)}</b></div><div><span>${P.all>P.budget?'Over by':'Left in pay period'}</span><b>${P.budget?hrs(Math.abs(P.budget-P.all)):'—'}</b></div></div>
+ return `<div class="kv"><div><span>This week</span><b>${hrs(t.all)}</b></div><div><span>Overtime this week</span><b${ot?' class="ot"':''}>${hrs(ot)}</b></div>${P.i===0?`<div><span>Projected pay period${P.w2.all?'':' (if week 2 matches)'}</span><b>${hrs(P.w2.all?P.all:P.w1.all*2)}</b></div>`:`<div><span>Pay period so far</span><b>${hrs(P.all)}</b></div>`}${(()=>{const pj=P.i===0?(P.w2.all?P.all:P.w1.all*2):P.all,pre=P.i===0?'Projected ':'';return `<div><span>${pj>P.budget&&P.budget?pre+'over by':(P.i===0?'Projected left':'Left in pay period')}</span><b${P.budget&&pj>P.budget?' class="ot"':''}>${P.budget?hrs(Math.abs(P.budget-pj)):'—'}</b></div>`})()}</div>
  <div class="box scroll" style="padding:0"><table class="wt"><thead><tr><th>${pass}</th><th class="n">${wl(1)}</th><th class="n">${wl(2)}</th><th class="n">Total</th><th class="n">Target</th></tr></thead><tbody>
  ${multi(st)?(()=>{const wd=depOn(st).filter(k=>WASH.includes(k)),wb=ppB(st)+ppX(st),row=(n,a1,a2,b)=>`<tr><td>${n}</td><td class="n">${hrs(a1)}</td><td class="n">${hrs(a2)}</td><td class="n${b&&a1+a2>b?' over':''}">${hrs(a1+a2)}</td><td class="n">${b||'—'}</td></tr>`;
   return wd.map(k=>row(DN[k],P.w1.dep[k],P.w2.dep[k],wd.length===1?wb:+(((st.dept||{})[k]||{}).target)||0)).join('')+(wd.length>1?row('<b>Car wash</b> (incl. salary)',wd.reduce((n,k)=>n+P.w1.dep[k],0),wd.reduce((n,k)=>n+P.w2.dep[k],0),wb):'')+(lubeOn(st)?row('<b>Lube</b>',P.w1.dep.LUBE,P.w2.dep.LUBE,lubeB(st)):'')})():''}
@@ -640,14 +640,14 @@ function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';retu
  L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):sh.type==='import'?importForm(sh):sh.type==='person'?personForm(sh):sh.type==='view'?viewForm(sh):empForm(sh)}</div></div>`}
 function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
  const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${STATION.has(r.k)?r.n:r.k+' · '+r.n}${ok?'':' (not certified)'}</option>`};
- return groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
+ return (val?'':'<option value="" selected>Pick a job…</option>')+groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
 function shiftForm(sh){const st=store(),wk=week(),d=sh.d,e=emp(st,d.emp),others=wk.shifts.filter(s=>s.id!==d.id);
  const draft={...d,start:Math.min(...d.segs.map(p=>p.s)),end:Math.max(...d.segs.map(p=>p.e))};
  const empOpts=team(st).map(x=>{const h=others.filter(s=>s.emp===x.id).reduce((a,s)=>a+shiftHrs(s),0),off=(x.off||[]).includes(wdOf(d.day));return `<option value="${x.id}"${x.id===d.emp?' selected':''}>${esc(x.name)} · ${hrs(h)}/${x.max||'—'}h${off?' · OFF today':''}</option>`}).join('');
- const rows=d.segs.map((p,i)=>{const msg=['f-s-'+i,'f-e-'+i].map(k=>sh.bad.get(k)).find(Boolean);
+ const rows=d.segs.map((p,i)=>{const msg=['f-s-'+i,'f-e-'+i,'f-r-'+i].map(k=>sh.bad.get(k)).find(Boolean);
   return `<div class="part"><span>${timeIn('f-s-'+i,p.s)}</span><span>${timeIn('f-e-'+i,p.e)}</span><select class="rs" id="f-r-${i}" aria-label="Role">${roleOpts(p.r,e)}</select><button class="ib" data-act="rmPart" data-i="${i}" aria-label="Remove part"${d.segs.length>1?'':' disabled'}>✕</button>${msg?`<span class="badtxt">${esc(msg)}</span>`:''}</div>`}).join('');
  const wh=e?others.filter(s=>s.emp===e.id).reduce((a,s)=>a+shiftHrs(s),0)+shiftHrs(draft):0;
- const probe=sh.bad.size?[]:issues(st,{...wk,shifts:[...others,draft]}).filter(i=>i.sid===d.id||(i.emp===d.emp&&i.day==null));
+ const probe=sh.bad.size||d.segs.some(p=>!p.r)?[]:issues(st,{...wk,shifts:[...others,draft]}).filter(i=>i.sid===d.id||(i.emp===d.emp&&i.day==null));
  return `<div class="row"><h2>${sh.isNew?'Add shift':'Edit shift'}</h2><span class="sp"></span><span class="note">${WDL[wdOf(d.day)]}</span></div>
  <label class="lbl">Employee<select id="f-emp">${empOpts}</select></label>
  <div class="lbl">What they're doing<small>One line per part of the day. Example: GM 8–2, break 2–2:30, ERO 2:30–7:30. For a split shift, leave a gap: CSA 8–12, then CSA 3–6. Type times like 8, 230 or 855.</small></div>
@@ -662,7 +662,7 @@ function pullShift(){const d=S.sheet.d,v=id=>$(id)?$(id).value:null,bad=S.sheet.
  d.segs=d.segs.map((p,i)=>{const q={...p};const a=parseT(v('f-s-'+i),prev!=null?prev-1:null),b0=v('f-e-'+i);
   if(a==null)bad.set('f-s-'+i,"Couldn't read the start time");else q.s=a;
   const b=parseT(b0,q.s);if(b==null)bad.set('f-e-'+i,"Couldn't read the end time");else q.e=b;
-  q.r=v('f-r-'+i)||p.r;
+  q.r=v('f-r-'+i)!=null?v('f-r-'+i):p.r;
   if(!bad.has('f-e-'+i)&&q.e<=q.s)bad.set('f-e-'+i,'Ends before it starts');
   if(!bad.has('f-s-'+i)&&prev!=null&&q.s<prev)bad.set('f-s-'+i,'Starts before the part above ends');
   prev=q.e;return q})}
@@ -799,7 +799,7 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'close':S.sheet=null;renderSheet();break;
  case 'addShift':{if(!(st.roster||[]).length){toast('Add people on the Team tab first');S.tab='team';render();break}
   const h=hoursFor(st,wdOf(S.day)),s0=h?h.open:480,e0=team(st)[0];
-  S.sheet={type:'shift',isNew:true,bad:new Map(),d:{id:uid(),day:S.day,emp:e0.id,segs:[{s:s0,e:s0+240,r:mainJob(e0)},{s:s0+240,e:s0+270,r:'BRK'},{s:s0+270,e:s0+510,r:mainJob(e0)}]}};renderSheet();break}
+  S.sheet={type:'shift',isNew:true,bad:new Map(),d:{id:uid(),day:S.day,emp:e0.id,segs:[{s:s0,e:s0+480,r:''}]}};renderSheet();break}
  case 'brush':S.brush=el.dataset.k;render();break;
  case 'undo':{const u=S.undo[S.undo.length-1];if(!u||u.k!==S.storeId+S.weekKey)break;S.undo.pop();const wk=clone(week());wk.shifts=u.shifts;saveWeek(wk);toast('Undone');break}
  case 'editShift':{if(!S.canWrite||S.brush)break;const s=week().shifts.find(x=>x.id===el.dataset.id);if(s){S.sheet={type:'shift',isNew:false,bad:new Map(),d:{id:s.id,emp:s.emp,day:s.day,segs:clone(partsOf(s))}};renderSheet()}break}
@@ -807,9 +807,9 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
   d.segs.push({s:l.e,e:Math.min(1440,l.e+(brk?30:120)),r:brk?'BRK':(work?work.r:'CSA')});S.sheet.bad=new Map();renderSheet();break}
  case 'rmPart':pullShift();S.sheet.d.segs.splice(+el.dataset.i,1);S.sheet.bad=new Map();renderSheet();break;
  case 'flip':{pullShift();const m=el.dataset.id.match(/^f-([se])-(\d+)$/);if(m){const p=S.sheet.d.segs[+m[2]],k=m[1];p[k]=p[k]<720?p[k]+720:p[k]-720}S.sheet.bad.delete(el.dataset.id);renderSheet();break}
- case 'saveShift':{pullShift();if(S.sheet.bad.size){renderSheet();toast('Fix the times in red first');break}const sh=toShift(S.sheet.d),wk=clone(week());wk.shifts=wk.shifts.filter(s=>s.id!==sh.id).concat([sh]);S.sheet=null;saveWeek(wk);toast('Shift saved');break}
+ case 'saveShift':{pullShift();S.sheet.d.segs.forEach((p,i)=>{if(!p.r)S.sheet.bad.set('f-r-'+i,"Pick what they're doing")});if(S.sheet.bad.size){renderSheet();toast('Fix the items in red first');break}const sh=toShift(S.sheet.d),wk=clone(week());wk.shifts=wk.shifts.filter(s=>s.id!==sh.id).concat([sh]);S.sheet=null;saveWeek(wk);toast('Shift saved');break}
  case 'dupShift':pullShift();S.sheet.dup=!S.sheet.dup;renderSheet();break;
- case 'dupTo':{if(S.sheet.bad.size){toast('Fix the times in red first');break}const sh={...toShift(S.sheet.d),id:uid(),day:+el.dataset.i},wk=clone(week());wk.shifts.push(sh);saveWeek(wk);toast(`Copied to ${WD[wdOf(sh.day)]}`);break}
+ case 'dupTo':{if(S.sheet.bad.size||S.sheet.d.segs.some(p=>!p.r)){toast('Fix the times in red first');break}const sh={...toShift(S.sheet.d),id:uid(),day:+el.dataset.i},wk=clone(week());wk.shifts.push(sh);saveWeek(wk);toast(`Copied to ${WD[wdOf(sh.day)]}`);break}
  case 'delShift':{const id=S.sheet.d.id,wk=clone(week());wk.shifts=wk.shifts.filter(s=>s.id!==id);S.sheet=null;saveWeek(wk);toast('Shift deleted');break}
  case 'status':{const wk=clone(week());wk.status=el.dataset.s;saveWeek(wk);toast(wk.status==='posted'?'Schedule posted':'Back to draft');break}
  case 'copyLast':{const prev=keyOf(addDays(fromKey(S.weekKey),-7)),sid=S.storeId,k=S.weekKey;
