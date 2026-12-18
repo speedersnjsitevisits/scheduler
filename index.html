@@ -233,7 +233,8 @@ function issues(st,wk){const out=[];if(!st)return out;const min=+st.minStaff||0;
   if(lh){const lc=coverage(st,wk,d,['LUBE']),lm=+LC(st).min||0,lo3=[],nm3=[];for(let t=lh.open;t<lh.close;t+=5){if(lc.count(t)<lm)lo3.push(t);if(LC(st).needMgr&&lc.mgr(t)<1)nm3.push(t)}
    for(const r of ranges(lo3))out.push({sev:'bad',day:d,dept:'LUBE',msg:`Lube: fewer than ${lm} working ${tm(r.s)}–${tm(r.e)}`});
    for(const r of ranges(nm3))out.push({sev:'warn',day:d,dept:'LUBE',msg:`Lube: ${tm(r.s)}–${tm(r.e)}: no lube manager or service writer on`})}}
- const P=pp(st,wk),bud=(lbl,a,b,dept)=>{if(!b)return;if(a>b)out.push({sev:'bad',day:null,dept,msg:`${lbl} is at ${hrs(a)} hrs, ${hrs(a-b)} over the ${b} hr max`});else if(a>=b-NEAR)out.push({sev:'warn',day:null,dept,msg:`Caution: ${lbl.toLowerCase()} is at ${hrs(a)} hrs, within ${hrs(b-a)} of the ${b} hr max`})};
+ const P=pp(st,wk),bud=(lbl,a,b,dept,w='max')=>{if(!b)return;if(a>b)out.push({sev:w==='max'?'bad':'warn',day:null,dept,msg:`${lbl} is at ${hrs(a)} hrs, ${hrs(a-b)} over the ${b} hr ${w}`});else if(a>=b-NEAR)out.push({sev:'warn',day:null,dept,msg:`Caution: ${lbl.toLowerCase()} is at ${hrs(a)} hrs, within ${hrs(b-a)} of the ${b} hr ${w}`})};
+ const wdT=depOn(st).filter(k=>WASH.includes(k));if(wdT.length>1)for(const k of wdT){const tg=+(((st.dept||{})[k]||{}).target)||0;if(tg)bud(`${DN[k]}`,P.w1.dep[k]+P.w2.dep[k],tg,k,'target')}
  if(washOn(st)&&lubeOn(st)){bud('Car wash pay period',P.wash,ppB(st)+ppX(st));bud('Lube pay period',P.lube,lubeB(st),'LUBE')}else bud('Pay period',P.all,P.budget);
  return out}
 const issueList=l=>l.length?`<ul class="issues">${l.map(i=>`<li class="${i.sev}"><b>${i.sev==='bad'?'Fix':'Check'}</b><span>${esc(i.msg)}</span></li>`).join('')}</ul>`:'';
@@ -351,19 +352,50 @@ async function savePerson(p){const{error:e1}=await SB.from('members').delete().e
  if(rows.length){const{error}=await SB.from('members').insert(rows);if(error)throw error}
  if(p.role==='rm'&&p.view&&p.view.length)await SB.from('docs').upsert({path:'views/'+p.email,data:{stores:p.view}})
  if(p.name){await SB.from('members').update({name:p.name}).eq('email',p.email).eq('role','admin')}}
+function parseDay(t){t=String(t||'').trim();let m;
+ if((m=t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/)))return new Date(+m[1],+m[2]-1,+m[3]);
+ if((m=t.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/))){const base=fromKey(S.weekKey);let y=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):base.getFullYear();let d=new Date(y,+m[1]-1,+m[2]);if(!m[3]&&Math.abs(d-base)>180*864e5)d=new Date(y+(d<base?1:-1),+m[1]-1,+m[2]);return d}
+ const i=dayOf(t);if(i>=0){const b=fromKey(S.weekKey);for(let k=0;k<7;k++){const d=addDays(b,k);if(d.getDay()===i)return d}}return null}
+function planSched(rows){const st=store(),plan={kind:'sched',store:st.id,week:null,shifts:[],newEmps:[],addRoles:[],skip:[]},groups={};
+ for(const o of rows){const nm=pick(o,'name','employee','employeename'),ds=pick(o,'date','day'),a=pick(o,'start','from','in','starttime'),b=pick(o,'end','to','out','endtime'),rr=pick(o,'role','job','position');
+  if(!nm||!ds||!a||!b){plan.skip.push(`Line ${o._line}: needs a name, date, start and end`);continue}
+  const d=parseDay(ds);if(!d){plan.skip.push(`Line ${o._line}: can't read the date "${ds}"`);continue}
+  const sm=parseT(a),em=sm==null?undefined:parseT(b,sm);if(sm==null||em==null||em<=sm){plan.skip.push(`Line ${o._line}: check the times ${a} to ${b}`);continue}
+  let r='';if(rr){r=/^(break|brk|lunch)$/i.test(rr)?'BRK':jobOf(rr);if(!r){plan.skip.push(`Line ${o._line}: "${rr}" isn't a job the scheduler knows`);continue}}
+  const wk=keyOf(weekStartFor(d));if(plan.week&&plan.week!==wk){plan.skip.push(`Line ${o._line}: ${md(d)} is in a different week`);continue}plan.week=wk;
+  const day=Math.round((d-fromKey(wk))/864e5),k=normName(nm)+'|'+day;(groups[k]||(groups[k]={nm,day,parts:[]})).parts.push({s:sm,e:em,r})}
+ const roster=clone(st.roster||[]);let total=0;
+ for(const g of Object.values(groups)){let emp=roster.find(x=>normName(x.name)===normName(g.nm));
+  if(!emp){const f=g.parts.find(p=>p.r&&p.r!=='BRK');const mj=f?f.r:'CSA';emp={id:uid(),name:g.nm.trim(),pay:'Hourly',main:mj,roles:[mj],off:[],max:40,notes:''};roster.push(emp);plan.newEmps.push(emp.name)}
+  const parts=g.parts.sort((a,b)=>a.s-b.s).map(p=>({s:p.s,e:p.e,r:p.r||mainJob(emp)}));
+  if(parts.some((p,i)=>i&&p.s<parts[i-1].e)){plan.skip.push(`${emp.name} on ${WD[wdOf(g.day)]}: times overlap`);continue}
+  for(const p of parts)if(p.r!=='BRK'&&!OPEN_ROLES.includes(p.r)&&emp.pay!=='Salary'&&!(emp.roles||[]).includes(p.r)){emp.roles=[...(emp.roles||[]),p.r];plan.addRoles.push(`${emp.name}: ${p.r}`)}
+  for(const p of parts)if(p.r!=='BRK')total+=p.e-p.s;
+  plan.shifts.push({id:uid(),emp:emp.id,day:g.day,start:parts[0].s,end:parts[parts.length-1].e,segs:parts})}
+ plan.roster=roster;plan.hours=total/60;plan.people=new Set(plan.shifts.map(x=>x.emp)).size;return plan}
 async function readCsv(input,kind){const f=input.files&&input.files[0];input.value='';if(!f)return;
  if(f.size>2e6){toast('That file is too big for a roster. Check it\'s the right one');return}
  let txt;try{txt=await f.text()}catch(e){toast("Couldn't open that file");return}
  if(/\.xlsx?$/i.test(f.name)||txt.startsWith('PK')){toast('That looks like an Excel file. In Excel use File › Save As › CSV, then upload that');return}
  const rows=csvObjs(txt);if(!rows.length){toast('That file is empty');return}
- let plan;if(kind==='here'){const st=store();if(!st)return;const other=[];const rr=rows.filter(o=>{const sn=pick(o,'store','storename','location','site');if(sn&&normName(sn)!==normName(st.name)){other.push(o._line);return false}o.store=st.name;return true});plan=planEmp(rr);if(other.length)plan.skip.unshift(`${other.length} line${other.length===1?'':'s'} for other stores skipped. This upload only adds to ${st.name}`)}else plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
-function importForm(sh){const P=sh.plan,n=P.kind==='emp'?Object.keys(P.stores).length:P.people.length;
+ let plan;if(kind==='sched'){if(!store())return;plan=planSched(rows)}else if(kind==='here'){const st=store();if(!st)return;const other=[];const rr=rows.filter(o=>{const sn=pick(o,'store','storename','location','site');if(sn&&normName(sn)!==normName(st.name)){other.push(o._line);return false}o.store=st.name;return true});plan=planEmp(rr);if(other.length)plan.skip.unshift(`${other.length} line${other.length===1?'':'s'} for other stores skipped. This upload only adds to ${st.name}`)}else plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
+function importForm(sh){if(sh.plan.kind==='sched'){const P=sh.plan,st=store(),cur=P.week===S.weekKey?week().shifts.length:null;
+ return `<h2>Check this schedule</h2><p class="note">${esc(sh.file)} · ${esc(st.name)}</p>
+ ${P.week?`<p><b>${P.shifts.length}</b> shifts for <b>${P.people}</b> people, week of <b>${md(fromKey(P.week))}</b>. <b>${hrs(P.hours)}</b> hours scheduled.</p>
+ <p class="note">${cur?`This replaces the ${cur} shifts already in that week.`:'Anything already in that week is replaced.'} It goes in as a <b>draft</b>, so nothing is posted until you post it.</p>`:''}
+ ${P.newEmps.length?`<p>Adds to the roster: ${P.newEmps.map(esc).join(', ')}</p>`:''}
+ ${P.addRoles.length?`<p class="note">Adds jobs so no one's flagged as not certified: ${P.addRoles.map(esc).join(', ')}</p>`:''}
+ ${P.skip.length?`<div class="box" style="margin:0"><h3>${P.skip.length} line${P.skip.length===1?'':'s'} skipped</h3><ul class="issues">${P.skip.slice(0,40).map(t=>`<li class="warn"><b>Skip</b><span>${esc(t)}</span></li>`).join('')}</ul></div>`:''}
+ <div class="row"><button class="btn pri" data-act="doImport"${P.shifts.length?'':' disabled'}>${P.shifts.length?'Upload schedule':'Nothing to upload'}</button><button class="btn" data-act="close">Cancel</button></div>`}
+ const P=sh.plan,n=P.kind==='emp'?Object.keys(P.stores).length:P.people.length;
  const sum=P.kind==='emp'?`${P.add+P.upd?`<p><b>${P.add}</b> new employee${P.add===1?'':'s'} and <b>${P.upd}</b> update${P.upd===1?'':'s'} across <b>${n}</b> store${n===1?'':'s'}.</p>`:'<p>Stores only, no employees in this file.</p>'}${P.newStores.length?`<p><b>${P.newStores.length}</b> new store${P.newStores.length===1?'':'s'} will be created: ${P.newStores.map(esc).join(', ')}. Set each one's budget and hours on its Team tab after.</p>`:''}<p class="note">Employees already on a roster are matched by name and updated. No one is removed.</p>`
   :`<p><b>${n}</b> ${n===1?'person':'people'}: ${P.people.filter(p=>p.role==='rm').length} regional manager${P.people.filter(p=>p.role==='rm').length===1?'':'s'}, ${P.people.filter(p=>p.role==='gm').length} GM${P.people.filter(p=>p.role==='gm').length===1?'':'s'}.</p><p class="note">GMs get exactly the stores in the file. For regional managers, the stores become their starting <b>My stores</b> view. People not in the file aren't changed.</p>`;
  return `<h2>Check this upload</h2><p class="note">${esc(sh.file)}</p>${sum}
  ${P.skip.length?`<div class="box" style="margin:0"><h3>${P.skip.length} line${P.skip.length===1?'':'s'} skipped</h3><ul class="issues">${P.skip.slice(0,40).map(t=>`<li class="warn"><b>Skip</b><span>${esc(t)}</span></li>`).join('')}</ul>${P.skip.length>40?`<p class="note">…and ${P.skip.length-40} more</p>`:''}</div>`:''}
  <div class="row"><button class="btn pri" data-act="doImport"${n?'':' disabled'}>${n?'Upload':'Nothing to upload'}</button><button class="btn" data-act="close">Cancel</button></div>`}
 async function doImport(){const P=S.sheet.plan;S.sheet=null;renderSheet();
+ if(P.kind==='sched'){const st=S.stores[P.store];if(!st)return;if(JSON.stringify(st.roster)!==JSON.stringify(P.roster))await saveStore({...clone(st),roster:P.roster});
+  S.storeId=P.store;if(S.weekKey!==P.week){S.weekKey=P.week;subWeek()}const wk={shifts:P.shifts,status:'draft'};S.weeks[P.store]=wk;saveWeek(wk);S.tab='week';render();scrollTo(0,0);toast(`Uploaded ${P.shifts.length} shifts`);return}
  if(P.kind==='emp'){const list=Object.values(P.stores);for(const st of list)await saveStore(st);toast(P.add+P.upd?`Uploaded ${P.add+P.upd} employees to ${list.length} store${list.length===1?'':'s'}`:`Added ${list.length} store${list.length===1?'':'s'}`)}
  else{let bad=0;for(const p of P.people){try{await savePerson(p)}catch(e){bad++}}await loadMembers();toast(bad?`${P.people.length-bad} saved, ${bad} couldn't be saved`:`Saved ${P.people.length} ${P.people.length===1?'person':'people'}`)}}
 function uploadBox(){const own=S.owner;return `<div class="box"><h3>Upload employees</h3><p class="note">One row per employee, with a Store column so you can do ${own?'all your stores':'every store you manage'} in one file. ${own?'Store names that don\'t exist yet become new stores.':'Rows for stores you don\'t manage are skipped.'} In Excel, save it as <b>CSV</b>.</p>
@@ -475,7 +507,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
  const pal=S.canWrite?`<div class="pal"><span class="note">Drag to paint:</span>${[['','Off'],...rolesFor(st,dk).map(r=>[r.k,r.k]),['BRK','Break'],['ERASE','Erase']].map(([k,n])=>`<button class="pc${S.brush===k?' on':''}" data-act="brush" data-k="${k}"${k&&k!=='ERASE'?` style="--c:${RC[k]}"`:''}>${n}</button>`).join('')}${undo?'<button class="pc" data-act="undo">↶ Undo</button>':''}</div>
  <p class="note" style="margin:0 0 8px">${S.brush?`Drag across anyone's row to ${S.brush==='ERASE'?'erase that time':S.brush==='BRK'?'put a break inside their shift':'paint '+S.brush}. Tap Off when done.`:'Pick a role to paint shifts in. On a computer you can also drag the ends of a bar, slide a break, or drag a bar to move it. Tap a bar to type exact times.'}</p>`:'';
  const head=`<div class="days">${days}</div><div class="row" style="margin-bottom:8px"><h2>${WDL[wdOf(S.day)]}</h2><span class="note">${h?`Open ${tm(h.open)}–${tm(h.close)}${co?` · close-out till ${tm(h.close+co)}`:''}`:'Closed'}${min?` · need ${min} ${lv||(dk&&dk!=='EXP')?'in '+(dk?DN[dk]:'Lube'):'on site'}`:''}</span><span class="sp"></span>${sh.length&&wk.status==='posted'?`<button class="btn" data-act="print" data-k="day" data-d="${dk}">Print ${dk?DN[dk]+' ':''}day</button>`:''}</div>`+dsel+pal;
- if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button></div>':''}`;
+ if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button><button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button></div>':''}`;
  const lo=Math.min(h?h.open-60:420,...sh.map(s=>s.start)),hi=Math.max(h?h.close+co+30:1260,...sh.map(s=>s.end));
  const A=Math.floor(lo/60)*60,B=Math.ceil(hi/60)*60,PX=Math.max(innerWidth<600?44:56,Math.floor((Math.min(innerWidth,1240)-2*Math.max(innerWidth*.04,12)-134)/((B-A)/60))),W=(B-A)/60*PX,x=m=>(m-A)/60*PX;
  S.tl={A,B,PX};
@@ -548,15 +580,15 @@ function weekView(){const st=store(),wk=week(),start=fromKey(S.weekKey),t=totals
  return `<div class="kv"><div><span>This week</span><b>${hrs(t.all)}</b></div><div><span>Overtime this week</span><b${ot?' class="ot"':''}>${hrs(ot)}</b></div><div><span>Pay period so far</span><b>${hrs(P.all)}</b></div><div><span>${P.all>P.budget?'Over by':'Left in pay period'}</span><b>${P.budget?hrs(Math.abs(P.budget-P.all)):'—'}</b></div></div>
  <div class="box scroll" style="padding:0"><table class="wt"><thead><tr><th>${pass}</th><th class="n">${wl(1)}</th><th class="n">${wl(2)}</th><th class="n">Total</th><th class="n">Target</th></tr></thead><tbody>
  ${multi(st)?(()=>{const wd=depOn(st).filter(k=>WASH.includes(k)),wb=ppB(st)+ppX(st),row=(n,a1,a2,b)=>`<tr><td>${n}</td><td class="n">${hrs(a1)}</td><td class="n">${hrs(a2)}</td><td class="n${b&&a1+a2>b?' over':''}">${hrs(a1+a2)}</td><td class="n">${b||'—'}</td></tr>`;
-  return wd.map(k=>row(DN[k],P.w1.dep[k],P.w2.dep[k],wd.length===1?wb:0)).join('')+(wd.length>1?row('<b>Car wash</b> (incl. salary)',wd.reduce((n,k)=>n+P.w1.dep[k],0),wd.reduce((n,k)=>n+P.w2.dep[k],0),wb):'')+(lubeOn(st)?row('<b>Lube</b>',P.w1.dep.LUBE,P.w2.dep.LUBE,lubeB(st)):'')})():''}
+  return wd.map(k=>row(DN[k],P.w1.dep[k],P.w2.dep[k],wd.length===1?wb:+(((st.dept||{})[k]||{}).target)||0)).join('')+(wd.length>1?row('<b>Car wash</b> (incl. salary)',wd.reduce((n,k)=>n+P.w1.dep[k],0),wd.reduce((n,k)=>n+P.w2.dep[k],0),wb):'')+(lubeOn(st)?row('<b>Lube</b>',P.w1.dep.LUBE,P.w2.dep.LUBE,lubeB(st)):'')})():''}
  <tr><td>Hourly</td><td class="n">${hrs(P.w1.hourly)}</td><td class="n">${hrs(P.w2.hourly)}</td><td class="n">${hrs(P.hourly)}</td><td class="n">${P.budget?hrs(P.budget-P.sal):'—'}</td></tr>
  <tr><td><b>Total</b></td><td class="n">${hrs(P.w1.all)}</td><td class="n">${hrs(P.w2.all)}</td><td class="n${P.budget&&P.all>P.budget?' over':''}">${hrs(P.all)}</td><td class="n">${P.budget||'—'}</td></tr>
  ${ppX(st)?`<tr><td>+ FS, detail, oil</td><td class="n">${hrs(P.w1.all)}</td><td class="n">${hrs(P.w2.all)}</td><td class="n${P.all>P.budget?' over':''}">${hrs(P.all)}</td><td class="n">${P.budget}</td></tr>`:''}
- </tbody></table></div><p class="note">● is the week you're on. Total includes salary. The budget is the max for both weeks together. The bar turns orange within 20 hours of it and red past it.</p>
+ </tbody></table></div><p class="note">● is the week you're on. Total includes salary. The budget is the max for both weeks together. Department targets, if set, show next to each department. The bar turns orange within 20 hours of it and red past it.</p>
  ${issueList(iss.filter(i=>i.day==null))}
  <div class="box scroll" style="padding:0"><table class="wt"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
  <div class="row" style="margin-top:14px">${S.canWrite?(posted?'<button class="btn" data-act="status" data-s="draft">Back to draft</button>':`<button class="btn go" data-act="status" data-s="posted"${wk.shifts.length?'':' disabled'}>Post schedule</button>`):''}
- ${posted?`${multi(st)?`<select id="pdept" aria-label="Department to print"><option value="">All departments</option>${depOn(st).map(k=>`<option value="${k}"${S.pdept===k?' selected':''}>${DN[k]}</option>`).join('')}</select>`:''}<button class="btn pri" data-act="print" data-k="week">Print week</button><button class="btn" data-act="print" data-k="days">Print hourly (all days)</button>`:''}${S.canWrite&&!wk.shifts.length?'<button class="btn" data-act="copyLast">Copy last week</button>':''}</div>
+ ${posted?`${multi(st)?`<select id="pdept" aria-label="Department to print"><option value="">All departments</option>${depOn(st).map(k=>`<option value="${k}"${S.pdept===k?' selected':''}>${DN[k]}</option>`).join('')}</select>`:''}<button class="btn pri" data-act="print" data-k="week">Print week</button><button class="btn" data-act="print" data-k="days">Print hourly (all days)</button>`:''}${S.canWrite&&!wk.shifts.length?'<button class="btn" data-act="copyLast">Copy last week</button>':''}${S.canWrite?'<button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button>':''}</div>
  <p class="note">${posted?'':'<b>Printing unlocks once the schedule is posted.</b> '}Prints show names, times and roles only. Hours, budget and flags stay on this screen.${multi(st)?' Pick a department to print just that crew\'s schedule.':''}</p>`}
 
 function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
@@ -571,6 +603,7 @@ function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  ${washOn(st)?`<div class="box" style="margin:0"><h3>Car wash${multi(st)?` <small class="note">(${depOn(st).filter(k=>WASH.includes(k)).map(k=>DN[k]).join(', ')})</small>`:''}</h3><div style="display:grid;gap:12px;margin-top:10px">
  <div class="grid2"><label class="lbl">Labor budget per pay period<input id="s-budget" type="number" inputmode="decimal" value="${esc(ppB(st)||'')}"${dis}><small>2 weeks, incl. salary${multi(st)&&depOn(st).filter(k=>WASH.includes(k)).length>1?', covers all car wash departments':''}</small></label>
  <label class="lbl">Minimum on site<input id="s-min" type="number" inputmode="numeric" value="${esc(st.minStaff??2)}"${dis}><small>${depOn(st).includes('EXP')&&multi(st)?'Express crew, while open':'While open'}</small></label></div>
+ ${depOn(st).filter(k=>WASH.includes(k)).length>1?`<div class="lbl">Department targets per pay period<small>Optional. Each manager can work to their own number. Blank = no target. The car wash budget above is still the overall max.</small></div><div class="grid2">${depOn(st).filter(k=>WASH.includes(k)).map(k=>`<label class="lbl">${DN[k]}<input id="d-t-${k}" type="number" inputmode="decimal" value="${esc(((st.dept||{})[k]||{}).target||'')}"${dis}></label>`).join('')}</div>`:''}
  <label class="lbl"><span class="row"><input type="checkbox" id="s-mgr"${st.needMgr?' checked':''}${dis}> Need a GM or SL on site</span><small>Salary staff count</small></label>
  ${['FSV','DET'].filter(k=>depOn(st).includes(k)).map(k=>`<label class="lbl">${DN[k]}: minimum working<input id="d-m-${k}" type="number" inputmode="numeric" value="${esc(((st.dept||{})[k]||{}).min||'')}"${dis}><small>Blank = no check</small></label>`).join('')}
  <div class="lbl">Open hours<small>Staffing is checked between open and close. Leave blank if closed.</small></div>${hrsRows}
@@ -695,6 +728,7 @@ function saveSettings(){const st=store(),s2=clone(st),v=(id,d)=>$(id)?$(id).valu
  for(const d of DEPTS)dep[d.k]={...(old[d.k]||{}),on:c('d-on-'+d.k,depOn(st).includes(d.k))};
  if(!DEPTS.some(d=>dep[d.k].on)){for(const d of DEPTS)dep[d.k].on=depOn(st).includes(d.k);toast('A store needs at least one department');saveStore({...clone(st)});return}
  for(const k of ['FSV','DET'])if($('d-m-'+k))dep[k].min=+$('d-m-'+k).value||0;
+ for(const k of WASH)if($('d-t-'+k))dep[k].target=+$('d-t-'+k).value||0;
  if($('l-budget')){dep.LUBE.budget=+$('l-budget').value||0;dep.LUBE.min=+$('l-min').value||0;dep.LUBE.needMgr=$('l-mgr').checked;{const r=readHours('l');if(r.bad){S.badHrs=`Check the lube hours for ${r.bad}`;dep.LUBE.hours=(old.LUBE||{}).hours||null}else dep.LUBE.hours=r.out}}
  else if(dep.LUBE.on&&!(old.LUBE||{}).hours)dep.LUBE.hours=clone(st.hours||[]);
  s2.dept=dep;
@@ -706,7 +740,7 @@ let toastT;function toast(msg){clearTimeout(toastT);let t=document.querySelector
 /* ---------- events ---------- */
 document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id&&t.id.startsWith('d-on-')){saveSettings();return}
- if(t.id==='csv-emp'||t.id==='csv-ppl'||t.id==='csv-here'){readCsv(t,t.id.slice(4));return}
+ if(t.id==='csv-emp'||t.id==='csv-ppl'||t.id==='csv-here'||t.id==='csv-sched'){readCsv(t,t.id.slice(4));return}
  if(t.dataset&&t.dataset.ck){const sh=S.sheet;if(!sh)return;if(sh.type==='person')pullPerson();const arr=sh.type==='person'?sh.d.stores:sh.sel,id=t.dataset.ck,n=t.checked?[...new Set([...arr,id])]:arr.filter(x=>x!==id);sh.type==='person'?sh.d.stores=n:sh.sel=n;const cn=$('ck-n');if(cn)cn.textContent=`${n.length} of ${Object.keys(S.stores).length} checked`;return}
  if(t.id==='viewAs'){t.value?startAs(t.value):exitAs();return}
  if(t.id==='storeSel'){S.storeId=t.value;try{localStorage.setItem('sched.store',t.value)}catch(e){}render();return}
@@ -784,7 +818,7 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'newStore':{if(!S.owner)break;const id='store-'+uid(),nn=($('new-name')&&$('new-name').value.trim())||'New store';S.storeId=id;S.tab='team';if(storeByName(nn)){toast('There\'s already a store with that name');S.storeId=storeByName(nn).id;break}saveStore({id,name:nn,...newStoreDefaults(),roster:[]});toast('Store added. Fill in its details below');break}
  case 'anchor':{const k=el.dataset.n==='0'?S.weekKey:keyOf(addDays(fromKey(S.weekKey),-7));S.payAnchor=k;subWeek();render();save('app/config',{weekStartDay:S.weekStartDay,payAnchor:k});toast('Pay periods updated');break}
  }});
-document.body.insertAdjacentHTML('beforeend','<input type="file" id="csv-emp" accept=".csv,text/csv" hidden><input type="file" id="csv-ppl" accept=".csv,text/csv" hidden><input type="file" id="csv-here" accept=".csv,text/csv" hidden>');
+document.body.insertAdjacentHTML('beforeend','<input type="file" id="csv-emp" accept=".csv,text/csv" hidden><input type="file" id="csv-ppl" accept=".csv,text/csv" hidden><input type="file" id="csv-here" accept=".csv,text/csv" hidden><input type="file" id="csv-sched" accept=".csv,text/csv" hidden>');
 render();boot().catch(()=>{S.status='nodb';render()});
 }
 </script>
