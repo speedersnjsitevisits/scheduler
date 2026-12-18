@@ -257,7 +257,7 @@ function mkDb(){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)live.forEach(f=>f())});
  const doc=path=>({
   async get(){const{data,error}=await SB.from('docs').select('path,data').eq('path',path).maybeSingle();if(error)throw sbErr(error);return{exists:!!data,data:()=>data&&data.data}},
-  async set(body){const{error}=await SB.from('docs').upsert({path,data:body});if(error)throw sbErr(error)},
+  async set(body){const u=await SB.from('docs').update({data:body}).eq('path',path).select('path');if(u.error)throw sbErr(u.error);if(u.data&&u.data.length)return;const{error}=await SB.from('docs').insert({path,data:body});if(error){if(error.code==='23505'){const r=await SB.from('docs').update({data:body}).eq('path',path);if(r.error)throw sbErr(r.error);return}throw sbErr(error)}},
   async update(p){const cur=await doc(path).get();await doc(path).set({...(cur.exists?cur.data():{}),...p})},
   async delete(){const{error}=await SB.from('docs').delete().eq('path',path);if(error)throw sbErr(error)}});
  const collection=(c,filt)=>({
