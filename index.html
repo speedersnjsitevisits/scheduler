@@ -141,14 +141,15 @@ const DN=Object.fromEntries(DEPTS.map(d=>[d.k,d.n]));
 const ROLES=[
  {k:'GMD',n:'GM duties',c:'#1f2937',d:'EXP'},{k:'SL',n:'Site leader',c:'#00a862',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#2563eb',d:'EXP'},
  {k:'ERO',n:'Entry ride operator',c:'#ea580c',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#7c3aed',d:'EXP'},
- {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#a16207',d:'FSV'},{k:'FSI',n:'Interior / vac',c:'#ca8a04',d:'FSV'},{k:'FSD',n:'Dry / finish',c:'#d97706',d:'FSV'},
+ {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#a16207',d:'FSV'},{k:'FSI',n:'Interior',c:'#ca8a04',d:'FSV'},{k:'FSD',n:'Dry / finish',c:'#d97706',d:'FSV'},{k:'VAC',n:'Vacuum',c:'#b45309',d:'FSV',st:1},{k:'WIN',n:'Windows',c:'#0e7490',d:'FSV',st:1},{k:'TIR',n:'Tire shine',c:'#57534e',d:'FSV',st:1},
  {k:'LMG',n:'Lube manager',c:'#042f2e',d:'LUBE'},{k:'LSW',n:'Service writer',c:'#164e63',d:'LUBE'},{k:'LUB',n:'Upper bay tech',c:'#0d9488',d:'LUBE'},{k:'LLB',n:'Lower bay / pit',c:'#115e59',d:'LUBE'},{k:'LT',n:'Lube tech',c:'#0f766e',d:'LUBE'},
  {k:'DTL',n:'Detail lead',c:'#3f6212',d:'DET'},{k:'DT',n:'Detail tech',c:'#65a30d',d:'DET'},
  {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#6b7280',d:null},{k:'MISC',n:'Other',c:'#db2777',d:null}];
 const RC=Object.fromEntries(ROLES.map(r=>[r.k,r.c]));RC.BRK='#8a8a8a';
 const RD=Object.fromEntries(ROLES.map(r=>[r.k,r.d]));
-const OPEN_ROLES=['TR','MT','MISC'];const MGR_ROLES=['GMD','SL','LMG','LSW'];
-const JOBS=ROLES.filter(r=>r.d).map(r=>[r.k,r.k==='GMD'?'GM / management':r.n,r.d]);
+const OPEN_ROLES=['TR','MT','MISC'];const STATION=new Set(['FSI','FSD','VAC','WIN','TIR']);
+const certOK=(e,r)=>!e||e.pay==='Salary'||OPEN_ROLES.includes(r)||(e.roles||[]).includes(r)||(STATION.has(r)&&(e.roles||[]).some(x=>x==='FS'||x==='FSL'||STATION.has(x)));const MGR_ROLES=['GMD','SL','LMG','LSW'];
+const JOBS=ROLES.filter(r=>r.d&&!r.st).map(r=>[r.k,r.k==='GMD'?'GM / management':r.n,r.d]);
 const JK=JOBS.map(j=>j[0]);const OT=40,NEAR=20;
 const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],WDL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 
@@ -218,7 +219,7 @@ function issues(st,wk){const out=[];if(!st)return out;const min=+st.minStaff||0;
  for(const s of wk.shifts){const e=emp(st,s.emp),wd=wdOf(s.day);
   if(!e){out.push({sev:'bad',day:s.day,sid:s.id,msg:'Shift for someone no longer on the roster'});continue}
   if((e.off||[]).includes(wd))out.push({sev:'bad',day:s.day,sid:s.id,msg:`${e.name} can't work ${WDL[wd]}s but is scheduled`});
-  if(e.pay!=='Salary'){const bad=rolesOf(s).filter(r=>!OPEN_ROLES.includes(r)&&!(e.roles||[]).includes(r));if(bad.length)out.push({sev:'warn',day:s.day,sid:s.id,msg:`${e.name} isn't certified for ${bad.join(', ')}`})}
+  if(e.pay!=='Salary'){const bad=rolesOf(s).filter(r=>!certOK(e,r));if(bad.length)out.push({sev:'warn',day:s.day,sid:s.id,msg:`${e.name} isn't certified for ${bad.join(', ')}`})}
   {let run=0,mx=0;for(const g of pieces(s)){if(g.k==='BRK'||g.k==='GAP')run=0;else{run+=g.e-g.s;mx=Math.max(mx,run)}}if(mx>360)out.push({sev:'warn',day:s.day,sid:s.id,msg:`${e.name}: ${hrs(mx/60)} hrs straight with no break`})}
   (byKey[s.emp+'|'+s.day]=byKey[s.emp+'|'+s.day]||[]).push(s)}
  for(const k in byKey){const a=byKey[k].sort((x,y)=>x.start-y.start);for(let i=1;i<a.length;i++)if(a[i].start<a[i-1].end){const e=emp(st,a[i].emp);out.push({sev:'bad',day:a[i].day,sid:a[i].id,msg:`${e?e.name:'Someone'} has overlapping shifts`})}}
@@ -298,7 +299,7 @@ const storeNames=ids=>ids.map(i=>S.stores[i]&&S.stores[i].name).filter(Boolean).
 function parseCSV(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^\uFEFF/,'');for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()!==''))}
 function csvObjs(txt){const r=parseCSV(txt);if(!r.length)return[];const h=r[0].map(x=>x.trim().toLowerCase().replace(/[^a-z0-9]/g,''));return r.slice(1).map((v,i)=>{const o={_line:i+2};h.forEach((k,j)=>{if(k)o[k]=(v[j]||'').trim()});return o})}
 const pick=(o,...ks)=>{for(const k of ks)if(o[k])return o[k];return ''};
-const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT'};
+const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT',vac:'VAC',vacuum:'VAC',vacuums:'VAC',window:'WIN',windows:'WIN',glass:'WIN',tire:'TIR',tires:'TIR',tireshine:'TIR',tiredressing:'TIR',interior:'FSI',dry:'FSD',towel:'FSD',towels:'FSD',finish:'FSD'};
 for(const r of ROLES){JOB_ALIAS[r.k.toLowerCase()]=r.k;JOB_ALIAS[r.n.toLowerCase().replace(/[^a-z0-9]/g,'')]=r.k}
 const jobOf=t=>JOB_ALIAS[(t||'').toLowerCase().replace(/[^a-z0-9]/g,'')]||null;
 const splitList=t=>(t||'').split(/[;,|]+|\s\/\s/).map(x=>x.trim()).filter(Boolean);
@@ -369,7 +370,7 @@ function planSched(rows){const st=store(),plan={kind:'sched',store:st.id,week:nu
   if(!emp){const f=g.parts.find(p=>p.r&&p.r!=='BRK');const mj=f?f.r:'CSA';emp={id:uid(),name:g.nm.trim(),pay:'Hourly',main:mj,roles:[mj],off:[],max:40,notes:''};roster.push(emp);plan.newEmps.push(emp.name)}
   const parts=g.parts.sort((a,b)=>a.s-b.s).map(p=>({s:p.s,e:p.e,r:p.r||mainJob(emp)}));
   if(parts.some((p,i)=>i&&p.s<parts[i-1].e)){plan.skip.push(`${emp.name} on ${WD[wdOf(g.day)]}: times overlap`);continue}
-  for(const p of parts)if(p.r!=='BRK'&&!OPEN_ROLES.includes(p.r)&&emp.pay!=='Salary'&&!(emp.roles||[]).includes(p.r)){emp.roles=[...(emp.roles||[]),p.r];plan.addRoles.push(`${emp.name}: ${p.r}`)}
+  for(const p of parts)if(p.r!=='BRK'&&!certOK(emp,p.r)){emp.roles=[...(emp.roles||[]),p.r];plan.addRoles.push(`${emp.name}: ${p.r}`)}
   for(const p of parts)if(p.r!=='BRK')total+=p.e-p.s;
   plan.shifts.push({id:uid(),emp:emp.id,day:g.day,start:parts[0].s,end:parts[parts.length-1].e,segs:parts})}
  plan.roster=roster;plan.hours=total/60;plan.people=new Set(plan.shifts.map(x=>x.emp)).size;return plan}
@@ -636,7 +637,7 @@ function timeIn(id,val){const bad=S.sheet.bad&&S.sheet.bad.get(id);const has=val
 function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';return}
  L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):sh.type==='import'?importForm(sh):sh.type==='person'?personForm(sh):sh.type==='view'?viewForm(sh):empForm(sh)}</div></div>`}
 function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
- const o=r=>{const ok=!e||e.pay==='Salary'||OPEN_ROLES.includes(r.k)||(e.roles||[]).includes(r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${r.k} · ${r.n}${ok?'':' (not certified)'}</option>`};
+ const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${r.k} · ${r.n}${ok?'':' (not certified)'}</option>`};
  return groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
 function shiftForm(sh){const st=store(),wk=week(),d=sh.d,e=emp(st,d.emp),others=wk.shifts.filter(s=>s.id!==d.id);
  const draft={...d,start:Math.min(...d.segs.map(p=>p.s)),end:Math.max(...d.segs.map(p=>p.e))};
@@ -686,7 +687,13 @@ function pullEmp(){const d=S.sheet.d;d.name=$('e-name').value.trim();d.pay=$('e-
 /* ---------- printing (no hours, budget or flags on paper) ---------- */
 const loadJs=src=>new Promise((ok,bad)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const t=document.createElement('script');t.src=src;t.onload=ok;t.onerror=bad;document.head.appendChild(t)});
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
-async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
+async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));
+ const download=()=>{const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove()};
+ const mobile=matchMedia('(pointer:coarse)').matches;
+ if(mobile){const w=window.open(u,'_blank');if(!w)download();S.printMsg='Opened. Use Share › Print, or Save to Files';}
+ else{let f=document.getElementById('printFrame');if(f)f.remove();f=document.createElement('iframe');f.id='printFrame';f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';f.src=u;document.body.appendChild(f);
+  f.onload=()=>{setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){download()}},300)};S.printMsg='Print window opening. Pick a printer, or Save as PDF';}
+ setTimeout(()=>URL.revokeObjectURL(u),300000)}};
  toast('Building PDF…');
  try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')}catch(e){toast("Couldn't load the PDF tool. Check your connection");return}
  const st=store(),wk=week(),start=fromKey(S.weekKey),ord=ordFn(st),doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'pt',format:'letter'});
@@ -721,7 +728,7 @@ async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u
  if(kind==='week'){weekPage();name=`${nn} week ${S.weekKey}`}
  else if(kind==='day'){dayPage(S.day,true);name=`${nn} ${WDL[wdOf(S.day)]} ${keyOf(addDays(start,S.day))}`}
  else{const ds=[0,1,2,3,4,5,6].filter(d=>wk.shifts.some(s=>s.day===d&&inDept(st,s,dk)));if(!ds.length){toast('No shifts in that department this week');return}ds.forEach((d,i)=>dayPage(d,i===0));name=`${nn} hourly ${S.weekKey}`}
- try{await dl.save({filename:`${name}.pdf`,data:doc.output('arraybuffer')});toast('PDF saved. Open it to print')}catch(e){if(e&&e.code!=='declined')toast("Couldn't save the PDF")}}
+ try{await dl.save({filename:`${name}.pdf`,data:doc.output('arraybuffer')});toast(S.printMsg||'Ready to print')}catch(e){if(e&&e.code!=='declined')toast("Couldn't save the PDF")}}
 
 function saveSettings(){const st=store(),s2=clone(st),v=(id,d)=>$(id)?$(id).value:d,c=(id,d)=>$(id)?$(id).checked:d;
  s2.name=v('s-name',st.name).trim()||st.name;const old=st.dept||{},dep={};
