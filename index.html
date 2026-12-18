@@ -95,6 +95,7 @@ main{padding:14px max(4vw,12px) 90px;max-width:1240px;margin:0 auto}
 .list{display:grid;gap:8px}
 .emp{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);width:100%;text-align:left}
 .emp .r{font-size:13px;color:var(--mute)}.emp .job{min-width:44px;justify-content:center}
+.hr{width:100%}.hr.bad{border-color:#dc2626}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin:10px 0}.card{display:block;text-align:left;width:100%;background:var(--card,#fff);border:1px solid var(--line,#e5e5e5);border-radius:14px;padding:12px 14px;cursor:pointer;font:inherit;color:inherit}.card:hover{border-color:#9ca3af}.card h4{margin:0 0 6px;font-size:16px;display:flex;gap:8px;align-items:center}.card .mbar{margin:8px 0 4px}.fchips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px}.back{border:0;background:none;font:inherit;font-weight:600;cursor:pointer;padding:4px 8px 4px 0;color:inherit}
 .chk{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}.auth{max-width:420px;margin:24px auto;display:grid;gap:12px}.mem{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e5e5e5)}
 .lbl{display:grid;gap:4px;font-size:14px;font-weight:600}.lbl small{font-weight:400;color:var(--mute)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -267,15 +268,126 @@ async function boot(){
 async function start(user){
  ME=(user.email||'').toLowerCase();S.status='loading';render();
  const{data:mem}=await SB.from('members').select('store,role').eq('email',ME);
- S.owner=!!(mem||[]).find(m=>m.role==='admin');S.myStores=(mem||[]).map(m=>m.store);S.canWrite=true;
+ S.owner=!!(mem||[]).find(m=>m.role==='admin');S.myStores=(mem||[]).filter(m=>m.role!=='admin').map(m=>m.store);S.rmStores=(mem||[]).filter(m=>m.role==='rm').map(m=>m.store);S.isRM=S.rmStores.length>0;S.canWrite=true;if(S.owner||S.isRM)S.tab='stores';
  if(!S.owner&&!S.myStores.length){S.status='noaccess';render();return}
  const db=mkDb();S.db=db;
  const timer=setTimeout(()=>{if(S.status==='loading'){S.status='slow';render()}},10000);
  try{const cfg=await db.doc('app/config').get();const c0=cfg.exists?cfg.data():{};if(Number.isInteger(c0.weekStartDay))S.weekStartDay=c0.weekStartDay;if(/^\d{4}-\d\d-\d\d$/.test(c0.payAnchor||''))S.payAnchor=c0.payAnchor}catch(e){}
  S.weekKey=keyOf(weekStartFor(new Date()));
- db.collection('stores').onSnapshot(snap=>{clearTimeout(timer);const st={};for(const d of snap.docs)st[d.id]={id:d.id,...clone(d.data())};S.stores=st;S.single=!S.owner&&Object.keys(st).length===1;pickStore();S.status='ready';render();if(S.owner)loadMembers()},()=>{clearTimeout(timer);S.status='slow';render()});
+ db.collection('stores').onSnapshot(snap=>{clearTimeout(timer);const st={};for(const d of snap.docs)st[d.id]={id:d.id,...clone(d.data())};S.stores=st;S.single=!S.owner&&!S.isRM&&Object.keys(st).length===1;pickStore();S.status='ready';render();if((S.owner||S.isRM)&&!S.membersLoaded){S.membersLoaded=true;loadMembers()}},()=>{clearTimeout(timer);S.status='slow';render()});
  subWeek()}
-async function loadMembers(){const{data}=await SB.from('members').select('email,store,role').order('email');S.members=data||[];if(S.tab==='team')render()}
+async function loadMembers(){const{data}=await SB.from('members').select('email,store,role,name').order('email');S.members=data||[];S.myStores=S.members.filter(m=>m.email===ME&&m.role!=='admin').map(m=>m.store);S.rmStores=S.members.filter(m=>m.email===ME&&m.role==='rm').map(m=>m.store);if(['team','stores','people'].includes(S.tab))render()}
+const canManage=sid=>S.owner||(S.rmStores||[]).includes(sid);
+const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true});
+function people(){const by={};for(const m of S.members||[]){const p=by[m.email]||(by[m.email]={email:m.email,name:'',admin:false,role:'gm',stores:[]});if(m.name)p.name=m.name;if(m.role==='admin')p.admin=true;else{if(m.role==='rm')p.role='rm';p.stores.push(m.store)}}
+ return Object.values(by).sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email))}
+const pLabel=p=>p.name?`${esc(p.name)} <small class="note">${esc(p.email)}</small>`:esc(p.email);
+const storeNames=ids=>ids.map(i=>S.stores[i]&&S.stores[i].name).filter(Boolean).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+
+/* ---------- CSV ---------- */
+function parseCSV(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^\uFEFF/,'');for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()!==''))}
+function csvObjs(txt){const r=parseCSV(txt);if(!r.length)return[];const h=r[0].map(x=>x.trim().toLowerCase().replace(/[^a-z0-9]/g,''));return r.slice(1).map((v,i)=>{const o={_line:i+2};h.forEach((k,j)=>{if(k)o[k]=(v[j]||'').trim()});return o})}
+const pick=(o,...ks)=>{for(const k of ks)if(o[k])return o[k];return ''};
+const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT'};
+for(const r of ROLES){JOB_ALIAS[r.k.toLowerCase()]=r.k;JOB_ALIAS[r.n.toLowerCase().replace(/[^a-z0-9]/g,'')]=r.k}
+const jobOf=t=>JOB_ALIAS[(t||'').toLowerCase().replace(/[^a-z0-9]/g,'')]||null;
+const splitList=t=>(t||'').split(/[;,|]+|\s\/\s/).map(x=>x.trim()).filter(Boolean);
+const dayOf=t=>['sun','mon','tue','wed','thu','fri','sat'].indexOf(t.trim().toLowerCase().slice(0,3));
+const normName=x=>(x||'').trim().toLowerCase().replace(/\s+/g,' ');
+const storeByName=n=>Object.values(S.stores).find(x=>normName(x.name)===normName(n))||null;
+const newStoreDefaults=()=>({dept:{EXP:{on:true}},ppBudget:0,ppExtra:0,minStaff:2,needMgr:true,closeOut:30,hours:Array.from({length:7},()=>({open:480,close:1170}))});
+function dlCsv(name,text){const u=URL.createObjectURL(new Blob(['\uFEFF'+text],{type:'text/csv'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+const EMP_TPL='Store,Name,Main job,Other jobs,Pay,Max hours,Days off,ADP ID,Phone,OK to text,Notes\r\nCarteret,Sammy Smith,GM,CSA,Salary,50,Sun; Mon,,,,\r\nCarteret,Jordan Lee,CSA,ERO; LC,Hourly,40,Sun,123456,555-555-1234,Yes,After 3pm on weekdays\r\n';
+const PPL_TPL='Email,Name,Role,Stores\r\ndarius@company.com,Darius,RM,Carteret; Bloomfield 1\r\nsammy@company.com,Sammy Smith,GM,Carteret\r\n';
+function planEmp(rows){const plan={kind:'emp',stores:{},newStores:[],add:0,upd:0,skip:[]};
+ for(const o of rows){const sn=pick(o,'store','storename','location','site'),nm=pick(o,'name','employee','employeename','fullname');
+  if(!sn){plan.skip.push(`Line ${o._line}: no store`);continue}if(!nm){plan.skip.push(`Line ${o._line}: no name`);continue}
+  const st=storeByName(sn);
+  if(st&&!canManage(st.id)){plan.skip.push(`Line ${o._line}: ${sn} isn't one of your stores`);continue}
+  if(!st&&!S.owner){plan.skip.push(`Line ${o._line}: no store named "${sn}"`);continue}
+  const mjRaw=pick(o,'mainjob','job','position','primaryjob','title'),mj=jobOf(mjRaw);
+  if(mjRaw&&!mj){plan.skip.push(`Line ${o._line}: "${mjRaw}" isn't a job the scheduler knows`);continue}
+  const others=splitList(pick(o,'otherjobs','roles','jobs','backupjobs')).map(t=>({t,k:jobOf(t)})),bad=others.find(x=>!x.k);
+  if(bad){plan.skip.push(`Line ${o._line}: "${bad.t}" isn't a job the scheduler knows`);continue}
+  const key=st?st.id:'new:'+normName(sn);
+  if(!plan.stores[key]){plan.stores[key]=st?clone(st):{id:'store-'+uid(),name:sn.trim(),...newStoreDefaults(),roster:[]};if(!st)plan.newStores.push(sn.trim())}
+  const T=plan.stores[key];T.roster=T.roster||[];
+  let e=T.roster.find(x=>normName(x.name)===normName(nm));const isNew=!e;
+  if(!e){e={id:uid(),name:nm.trim(),pay:'Hourly',main:mj||'CSA',roles:[],off:[],max:null,notes:''};T.roster.push(e)}
+  if(mj)e.main=mj;
+  const pay=pick(o,'pay','payclass','paytype');if(pay)e.pay=/sal/i.test(pay)?'Salary':'Hourly';else if(isNew&&e.main==='GMD')e.pay='Salary';
+  e.roles=[...new Set([e.main,...(isNew?[]:e.roles||[]),...others.map(x=>x.k)])];
+  const mx=pick(o,'maxhours','max','maxhrs');if(mx&&isFinite(parseFloat(mx)))e.max=parseFloat(mx);else if(isNew)e.max=e.pay==='Salary'?50:40;
+  const off=pick(o,'daysoff','off','cantwork','unavailable');if(off)e.off=[...new Set(splitList(off.replace(/\band\b/gi,',').replace(/\s+/g,',')).map(dayOf).filter(i=>i>=0))];
+  const adp=pick(o,'adpid','adp','employeeid','adpnumber','fileno','filenumber');if(adp)e.adp=adp;
+  const ph=pick(o,'phone','cell','cellphone','mobile','phonenumber');if(ph)e.phone=ph;
+  const ok=pick(o,'oktotext','text','textok','sms');if(ok)e.okText=/^(y|yes|true|1|x)/i.test(ok);
+  const nt=pick(o,'notes','availability','availabilitynotes');if(nt)e.notes=nt;
+  for(const r of e.roles){const d=RD[r];if(d&&!(T.dept&&T.dept[d]&&T.dept[d].on)){T.dept={...(T.dept||{}),[d]:{...((T.dept||{})[d]||{}),on:true}}}}
+  isNew?plan.add++:plan.upd++}
+ return plan}
+function planPeople(rows){const plan={kind:'ppl',people:[],skip:[]};
+ for(const o of rows){const em=pick(o,'email','emailaddress','workemail').toLowerCase();if(!/^\S+@\S+\.\S+$/.test(em)){plan.skip.push(`Line ${o._line}: missing or bad email`);continue}
+  const rr=pick(o,'role','type','level').toLowerCase(),role=/^(rm|regional)/.test(rr)?'rm':(!rr||/^(gm|general|store|mit|manager|sl|site|assistant)/.test(rr))?'gm':null;
+  if(!role){plan.skip.push(`Line ${o._line}: role "${rr}" should be RM or GM`);continue}
+  const names=splitList(pick(o,'stores','store','locations','sites')),ids=[],miss=[];for(const n of names){const x=storeByName(n);x?ids.push(x.id):miss.push(n)}
+  if(miss.length)plan.skip.push(`Line ${o._line}: no store named ${miss.map(x=>'"'+x+'"').join(', ')}${ids.length?' (the rest were kept)':''}`);
+  if(!ids.length){if(!miss.length)plan.skip.push(`Line ${o._line}: no stores listed`);continue}
+  const prev=plan.people.find(x=>x.email===em);if(prev){ids.forEach(i=>prev.stores.includes(i)||prev.stores.push(i));continue}
+  plan.people.push({email:em,name:pick(o,'name','fullname'),role,stores:[...new Set(ids)]})}
+ return plan}
+async function savePerson(p){const{error:e1}=await SB.from('members').delete().eq('email',p.email).neq('role','admin');if(e1)throw e1;
+ if(p.stores.length){const{error}=await SB.from('members').insert(p.stores.map(x=>({email:p.email,store:x,role:p.role,name:p.name||null})));if(error)throw error}
+ if(p.name){await SB.from('members').update({name:p.name}).eq('email',p.email).eq('role','admin')}}
+async function readCsv(input,kind){const f=input.files&&input.files[0];input.value='';if(!f)return;
+ if(f.size>2e6){toast('That file is too big for a roster. Check it\'s the right one');return}
+ let txt;try{txt=await f.text()}catch(e){toast("Couldn't open that file");return}
+ if(/\.xlsx?$/i.test(f.name)||txt.startsWith('PK')){toast('That looks like an Excel file. In Excel use File › Save As › CSV, then upload that');return}
+ const rows=csvObjs(txt);if(!rows.length){toast('That file is empty');return}
+ const plan=kind==='emp'?planEmp(rows):planPeople(rows);S.sheet={type:'import',plan,file:f.name};renderSheet()}
+function importForm(sh){const P=sh.plan,n=P.kind==='emp'?Object.keys(P.stores).length:P.people.length;
+ const sum=P.kind==='emp'?`<p><b>${P.add}</b> new employee${P.add===1?'':'s'} and <b>${P.upd}</b> update${P.upd===1?'':'s'} across <b>${n}</b> store${n===1?'':'s'}.</p>${P.newStores.length?`<p><b>${P.newStores.length}</b> new store${P.newStores.length===1?'':'s'} will be created: ${P.newStores.map(esc).join(', ')}. Set each one's budget and hours on its Team tab after.</p>`:''}<p class="note">Employees already on a roster are matched by name and updated. No one is removed.</p>`
+  :`<p><b>${n}</b> ${n===1?'person':'people'}: ${P.people.filter(p=>p.role==='rm').length} regional manager${P.people.filter(p=>p.role==='rm').length===1?'':'s'}, ${P.people.filter(p=>p.role==='gm').length} GM${P.people.filter(p=>p.role==='gm').length===1?'':'s'}.</p><p class="note">Each person's stores are set to exactly what's in the file. People not in the file aren't changed.</p>`;
+ return `<h2>Check this upload</h2><p class="note">${esc(sh.file)}</p>${sum}
+ ${P.skip.length?`<div class="box" style="margin:0"><h3>${P.skip.length} line${P.skip.length===1?'':'s'} skipped</h3><ul class="issues">${P.skip.slice(0,40).map(t=>`<li class="warn"><b>Skip</b><span>${esc(t)}</span></li>`).join('')}</ul>${P.skip.length>40?`<p class="note">…and ${P.skip.length-40} more</p>`:''}</div>`:''}
+ <div class="row"><button class="btn pri" data-act="doImport"${n?'':' disabled'}>${n?'Upload':'Nothing to upload'}</button><button class="btn" data-act="close">Cancel</button></div>`}
+async function doImport(){const P=S.sheet.plan;S.sheet=null;renderSheet();
+ if(P.kind==='emp'){const list=Object.values(P.stores);for(const st of list)await saveStore(st);toast(`Uploaded ${P.add+P.upd} employees to ${list.length} store${list.length===1?'':'s'}`)}
+ else{let bad=0;for(const p of P.people){try{await savePerson(p)}catch(e){bad++}}await loadMembers();toast(bad?`${P.people.length-bad} saved, ${bad} couldn't be saved`:`Saved ${P.people.length} ${P.people.length===1?'person':'people'}`)}}
+function uploadBox(){const own=S.owner;return `<div class="box"><h3>Upload employees</h3><p class="note">One row per employee, with a Store column so you can do ${own?'all your stores':'every store you manage'} in one file. ${own?'Store names that don\'t exist yet become new stores.':'Rows for stores you don\'t manage are skipped.'} In Excel, save it as <b>CSV</b>.</p>
+ <div class="row"><button class="btn pri" data-act="csvPick" data-k="emp">Upload CSV</button><button class="btn" data-act="tpl" data-k="emp">Download template</button></div>
+ <p class="note">Main job can be a code or name: GM, MIT, SL, CSA, ERO, LC, FS, FSL, LT, DT, and so on. Other jobs and days off can be split with ; like <i>Sun; Mon</i>.</p></div>`}
+function hubView(){const all=Object.values(S.stores).sort(byName),ppl=people(),rms=ppl.filter(p=>p.role==='rm'||(p.admin&&p.stores.length)),f=S.hubF||'',L=hubList();
+ const chip=(v,t)=>`<button class="pk${f===v?' on':''}" data-act="hubF" data-v="${esc(v)}">${t}</button>`;
+ const filt=S.owner&&(rms.length||(S.myStores||[]).length)?`<div class="fchips">${chip('','All stores')}${(S.myStores||[]).length?chip('mine','My stores'):''}${rms.filter(p=>p.email!==ME).map(p=>chip(p.email,esc(p.name||p.email.split('@')[0]))).join('')}</div>`:'';
+ const card=x=>{const P=pp(x),wk=week(x.id),iss=issues(x,wk),nb=iss.filter(i=>i.sev==='bad').length,nw=iss.length-nb,pct=P.budget?Math.min(100,P.all/P.budget*100):0,emp=(x.roster||[]).length;
+  return `<button class="card" data-act="goStore" data-id="${esc(x.id)}"><h4><span class="sp">${esc(x.name)}</span>${statusChip(wk)}</h4>
+  <div class="mbar${P.budget&&P.all>P.budget?' over':P.budget&&P.all>=P.budget-NEAR?' near':''}"><i style="width:${pct}%"></i></div>
+  <div class="mt"><span><b>${hrs(P.all)}</b> of ${P.budget||'—'} hrs</span><span>${nb?`<span class="chip c-bad">${nb} to fix</span> `:''}${nw?`<span class="chip c-warn">${nw}</span>`:''}</span></div>
+  <div class="note">${emp} on roster${P.budget?'':' · no budget set'}</div></button>`};
+ const setup=`<details class="box"${all.length?'':' open'}><summary><b>${S.owner?'Add stores and employees':'Upload employees'}</b></summary>${uploadBox().replace('<div class="box">','<div>')}
+ ${S.owner?`<div style="margin-top:14px"><h3>Add one store</h3><div class="row"><input id="new-name" placeholder="Store name" style="flex:1;min-width:180px"><button class="btn pri" data-act="newStore">Add store</button></div></div>`:''}</details>`;
+ return `${filt}${L.length?`<div class="cards">${L.map(card).join('')}</div>`:`<div class="empty">${all.length?'No stores in this group yet.':'No stores yet. Upload your employee list below and the stores get created for you.'}</div>`}
+ ${setup}<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}
+function peopleView(){const ppl=people(),adm=ppl.filter(p=>p.admin),rm=ppl.filter(p=>!p.admin&&p.role==='rm'),gm=ppl.filter(p=>!p.admin&&p.role==='gm');
+ const row=p=>`<button class="emp" data-act="editPerson" data-em="${esc(p.email)}"><span class="chip c-mute job">${p.admin?'Admin':p.role.toUpperCase()}</span><div class="sp"><b>${p.name?esc(p.name):esc(p.email)}</b><div class="r">${p.name?esc(p.email)+' · ':''}${p.admin?'Every store'+(p.stores.length?` · ${p.stores.length} marked as mine`:''):storeNames(p.stores).map(esc).join(', ')||'No stores'}</div></div></button>`;
+ const sec=(t,l,note)=>l.length?`<h3 style="margin:14px 0 4px">${t}</h3>${note?`<p class="note">${note}</p>`:''}<div class="list">${l.map(row).join('')}</div>`:'';
+ return `<h2>People</h2><p class="note">Who can sign in and which stores they see. Regional managers see only the stores checked for them. GMs see only their own store.</p>
+ <div class="row" style="margin:10px 0"><button class="btn pri" data-act="editPerson" data-em="">+ Add person</button><button class="btn" data-act="csvPick" data-k="ppl">Upload CSV</button><button class="btn" data-act="tpl" data-k="ppl">Download template</button></div>
+ ${sec('Admins',adm,'See and change everything, including this page.')}${sec('Regional managers',rm)}${sec('GMs and managers',gm)}
+ ${ppl.length?'':'<div class="empty">No one added yet.</div>'}
+ <p class="note">People CSV columns: Email, Name, Role (RM or GM), Stores (store names split with ;). Add stores first so the names match.</p><p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}
+function personForm(sh){const p=sh.d,all=Object.values(S.stores).sort(byName);
+ return `<h2>${sh.isNew?'Add person':'Edit person'}</h2>
+ <label class="lbl">Work email<input id="p-em" type="email" inputmode="email" value="${esc(p.email)}"${sh.isNew?'':' disabled'} autocomplete="off"></label>
+ <label class="lbl">Name<input id="p-name" value="${esc(p.name||'')}" autocomplete="off"></label>
+ ${p.admin?'<p class="note">Admins see every store. Checking stores below only marks them as yours for the <b>My stores</b> filter.</p>':`<label class="lbl">Role<select id="p-role"><option value="rm"${p.role==='rm'?' selected':''}>Regional manager — sees the stores checked</option><option value="gm"${p.role==='gm'?' selected':''}>GM / manager — sees the stores checked</option></select></label>`}
+ <div class="row"><div class="lbl sp">Stores <small>${p.stores.length} checked</small></div><button class="btn" data-act="pAll" data-on="1">All</button><button class="btn" data-act="pAll" data-on="">None</button></div>
+ <div class="picks">${all.map(x=>`<button class="pk${p.stores.includes(x.id)?' on':''}" data-act="pStore" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')||'<p class="note">Add stores first.</p>'}</div>
+ <p class="note">They sign in at this page with <b>Create account</b> using this email. Changes take effect right away.</p>
+ <div class="row"><button class="btn pri" data-act="savePerson">Save</button><button class="btn" data-act="close">Cancel</button><span class="sp"></span>${sh.isNew||p.admin?'':'<button class="btn del" data-act="delPerson">Remove</button>'}</div>
+ ${sh.confirmDel?`<div class="banner">Remove ${esc(p.name||p.email)}? They lose access to every store. <button class="btn del" data-act="delPerson2">Yes, remove</button></div>`:''}`}
+function pullPerson(){const d=S.sheet.d;if($('p-em')&&!$('p-em').disabled)d.email=$('p-em').value.trim().toLowerCase();d.name=$('p-name').value.trim();if($('p-role'))d.role=$('p-role').value}
 function authView(){const t=S.status;
  if(t==='nosetup')return '<div class="empty"><h3>Almost ready</h3><p>This scheduler isn\'t connected to its database yet. Paste the Supabase project URL and key at the top of the file.</p></div>';
  if(t==='noaccess')return `<div class="empty"><h3>No store yet</h3><p>You're signed in as <b>${esc(ME)}</b>, but you haven't been added to a store. Ask your regional manager to add this email.</p><button class="btn" data-act="signOut">Sign out</button></div>`;
@@ -300,16 +412,23 @@ async function authAct(k){const msg=t=>{const m=$('a-msg');if(m)m.textContent=t}
 /* ---------- render ---------- */
 function render(){renderTop();renderMain();renderSheet()}
 const statusChip=wk=>wk.status==='posted'?'<span class="chip c-ok">Posted</span>':wk.status==='draft'?'<span class="chip c-mute">Draft</span>':'<span class="chip c-mute">Not started</span>';
-function renderTop(){const top=$('top');if(S.status!=='ready'||!store()){top.innerHTML=`<div class="row" style="padding-bottom:10px"><h3>Store scheduler</h3><span class="sp"></span>${ME?'<button class="btn" data-act="signOut">Sign out</button>':''}</div>`;return}
+function hubList(){const all=Object.values(S.stores).sort(byName),f=S.hubF||'';if(f==='mine')return all.filter(x=>(S.myStores||[]).includes(x.id));if(f){const p=people().find(x=>x.email===f);if(p)return all.filter(x=>p.stores.includes(x.id))}return all}
+function renderTop(){const top=$('top');
+ if(S.status==='ready'&&(S.owner||S.isRM)&&['stores','people'].includes(S.tab)){const start=fromKey(S.weekKey),L=hubList();let A=0,B=0,np=0;for(const x of L){const P=pp(x);A+=P.all;B+=P.budget;if(week(x.id).status==='posted')np++}
+  const pct=B?Math.min(100,A/B*100):0;
+  top.innerHTML=`<div class="row"><h3 class="store" style="margin:0">Scheduler hub</h3><span class="sp"></span><div class="wk"><button class="ib" data-act="wk" data-n="-1" aria-label="Previous week">‹</button><span class="wkl">${md(start)} – ${md(addDays(start,6))}</span><button class="ib" data-act="wk" data-n="1" aria-label="Next week">›</button></div></div>
+  <div class="meter"><div class="mbar${B&&A>B?' over':B&&A>=B-NEAR*L.length?' near':''}"><i style="width:${pct}%"></i></div><div class="mt"><span><b>${hrs(A)}</b> of ${B||'—'} hrs across ${L.length} store${L.length===1?'':'s'}</span><span><span class="chip ${np===L.length&&L.length?'c-ok':'c-mute'}">${np}/${L.length} posted</span></span></div></div>
+  <nav class="tabs">${[['stores','Stores'],...(S.owner?[['people','People']]:[])].map(([k,n])=>`<button class="tab${S.tab===k?' on':''}" data-act="tab" data-k="${k}">${n}</button>`).join('')}</nav>`;return}if(S.status!=='ready'||!store()){top.innerHTML=`<div class="row" style="padding-bottom:10px"><h3>Store scheduler</h3><span class="sp"></span>${ME?'<button class="btn" data-act="signOut">Sign out</button>':''}</div>${S.status==='ready'&&S.owner?`<nav class="tabs">${[['stores','Stores'],['people','People']].map(([k,n])=>`<button class="tab${S.tab===k?' on':''}" data-act="tab" data-k="${k}">${n}</button>`).join('')}</nav>`:''}`;return}
  const st=store(),wk=week(),P=pp(st),start=fromKey(S.weekKey),iss=issues(st,wk),nb=iss.filter(i=>i.sev==='bad').length,nw=iss.length-nb;
  const pct=P.budget?Math.min(100,P.all/P.budget*100):0;
  const opts=Object.values(S.stores).sort((a,b)=>a.name.localeCompare(b.name)).map(s=>`<option value="${esc(s.id)}"${s.id===S.storeId?' selected':''}>${esc(s.name)}</option>`).join('');
- top.innerHTML=`<div class="row">${S.single?`<h3 class="store" style="margin:0">${esc(st.name)}</h3>`:`<select class="store" id="storeSel" aria-label="Store">${opts}</select>`}<span class="sp"></span>
+ top.innerHTML=`<div class="row">${S.owner||S.isRM?'<button class="back" data-act="tab" data-k="stores" aria-label="Back to all stores">‹ Hub</button>':''}${S.single?`<h3 class="store" style="margin:0">${esc(st.name)}</h3>`:`<select class="store" id="storeSel" aria-label="Store">${opts}</select>`}<span class="sp"></span>
  <div class="wk"><button class="ib" data-act="wk" data-n="-1" aria-label="Previous week">‹</button><span class="wkl">${md(start)} – ${md(addDays(start,6))}</span><button class="ib" data-act="wk" data-n="1" aria-label="Next week">›</button></div></div>
  <div class="meter"><div class="mbar${P.budget&&P.all>P.budget?' over':P.budget&&P.all>=P.budget-NEAR?' near':''}"><i style="width:${pct}%"></i></div>
  <div class="mt"><span><b>${hrs(P.all)}</b> of ${P.budget||'—'} hrs · pay period wk ${P.i+1}/2</span><span>${nb?`<span class="chip c-bad">${nb} to fix</span> `:''}${nw?`<span class="chip c-warn">${nw} to check</span> `:''}${statusChip(wk)}</span></div></div>
- <nav class="tabs">${[['day','Day'],['week','Week'],['team','Team']].map(([k,n])=>`<button class="tab${S.tab===k?' on':''}" data-act="tab" data-k="${k}">${n}</button>`).join('')}</nav>`}
-function accessBox(st){if(!S.owner)return '';const here=(S.members||[]).filter(m=>m.store===st.id),adm=(S.members||[]).filter(m=>m.role==='admin');
+ <nav class="tabs">${tabList().map(([k,n])=>`<button class="tab${S.tab===k?' on':''}" data-act="tab" data-k="${k}">${n}</button>`).join('')}</nav>`}
+function tabList(){return [['day','Day'],['week','Week'],['team','Team']]}
+function accessBox(st){if(!canManage(st.id))return '';const here=(S.members||[]).filter(m=>m.store===st.id),adm=(S.members||[]).filter(m=>m.role==='admin');
  return `<div class="box"><h3>Who can open ${esc(st.name)}</h3><p class="note">Add a manager's work email. They sign in with that email and only see this store. Remove them and they lose access right away.</p>
  ${here.map(m=>`<div class="mem"><span class="sp">${esc(m.email)}</span><button class="btn" data-act="memDel" data-em="${esc(m.email)}" aria-label="Remove ${esc(m.email)}">Remove</button></div>`).join('')||'<p class="note">No managers added yet.</p>'}
  <div class="row" style="margin-top:10px"><input id="mem-em" type="email" inputmode="email" placeholder="name@company.com" style="flex:1;min-width:200px"><button class="btn pri" data-act="memAdd">Add manager</button></div>
@@ -317,7 +436,9 @@ function accessBox(st){if(!S.owner)return '';const here=(S.members||[]).filter(m
 function renderMain(){const m=$('main');
  if(['nosetup','signin','noaccess','newpass'].includes(S.status)){m.innerHTML=authView();return}
  if(S.status==='loading'){m.innerHTML='<div class="empty">Loading schedules…</div>';return}
- if(!store()){m.innerHTML=S.status==='slow'?`<div class="empty">Can't reach the schedules right now. They'll show up once the connection is back.</div>`:`<div class="empty"><h3>${S.single?'Set up this store':'No stores yet'}</h3><p>${S.single?'This scheduler is blank. Set it up once, then add your team on the Team tab.':'Add your first store to start.'}</p>${S.owner?`<label class="lbl" style="max-width:320px;margin:0 auto 10px;text-align:left">Store name<input id="new-name" placeholder="e.g. Middletown"></label><button class="btn pri" data-act="newStore">${S.single?'Set up store':'Add a store'}</button>`:''}</div>`;return}
+ if(S.status==='ready'&&(S.owner||S.isRM)&&(S.tab==='stores'||(!store()&&S.tab!=='people'))){S.tab='stores';m.innerHTML=hubView();return}
+ if(S.status==='ready'&&S.tab==='people'&&S.owner){m.innerHTML=peopleView();return}
+ if(!store()){m.innerHTML=S.status==='slow'?`<div class="empty">Can't reach the schedules right now. They'll show up once the connection is back.</div>`:`<div class="empty"><h3>${S.single?'Set up this store':'No stores yet'}</h3><p>${S.single?'This scheduler is blank. Set it up once, then add your team on the Team tab.':'Add your first store to start.'}</p>${S.owner?`<label class="lbl" style="max-width:320px;margin:0 auto 10px;text-align:left">Store name<input id="new-name" placeholder="e.g. Middletown"></label><button class="btn pri" data-act="newStore">${S.single?'Set up store':'Add a store'}</button><p class="note" style="margin-top:12px">Setting up a lot of stores? Use <b>Upload employees</b> on the Stores tab.</p>`:''}</div>`;return}
  const ro=S.canWrite?'':'<div class="banner">View only. Ask the owner for edit access to make changes.</div>';
  m.innerHTML=ro+({day:dayView,week:weekView,team:teamView}[S.tab]||dayView)()+(S.canWrite&&S.tab==='day'?'<button class="btn pri fab" data-act="addShift">+ Add shift</button>':'')}
 
@@ -442,7 +563,9 @@ function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  ${accessBox(st)}<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>${S.owner?`<div class="box"><h3>Pay periods</h3><p class="note">Applies to every store.</p><div class="row"><span>The week of <b>${md(fromKey(S.weekKey))}</b> is</span><button class="pk${wkIdx()===0?' on':''}" data-act="anchor" data-n="0">Week 1</button><button class="pk${wkIdx()===1?' on':''}" data-act="anchor" data-n="1">Week 2</button></div></div>`:''}`}
 
 /* ---------- time inputs ---------- */
-function timeSel(id,val){let o='<option value="">—</option>';for(let m=300;m<=1440;m+=30)o+=`<option value="${m}"${val!=null&&+val===m?' selected':''}>${tm(m)}</option>`;return `<select id="${id}" aria-label="Time"${S.canWrite?'':' disabled'}>${o}</select>`}
+function timeSel(id,val){return `<input id="${id}" class="tin hr" value="${val!=null&&val!==''?tm(+val):''}" placeholder="Closed" autocomplete="off" aria-label="Time"${S.canWrite?'':' disabled'}>`}
+const closeT=(txt,o)=>{const v=parseT(txt,o);if(v==null||/[ap]/i.test(txt)||/^\s*(1[3-9]|2\d)/.test(txt))return v;return v<o+180&&v+720<=1440?v+720:v};
+function readHours(p){let bad=null;const out=Array.from({length:7},(_,wd)=>{const a=$(p+'-o-'+wd).value.trim(),b=$(p+'-c-'+wd).value.trim();if(!a&&!b)return null;const o=parseT(a),c=o==null?undefined:closeT(b,o);if(o==null||c==null||c<=o){bad=bad||WDL[wd];return null}return{open:o,close:c}});return{out,bad}}
 function parseT(txt,after){const t=String(txt||'').toLowerCase().trim();if(!t)return null;const ap=/p/.test(t)?'p':/a/.test(t)?'a':null,d=t.replace(/\D/g,'');
  if(!d||d.length>4)return undefined;let h,m;if(d.length<=2){h=+d;m=0}else if(d.length===3){h=+d[0];m=+d.slice(1)}else{h=+d.slice(0,2);m=+d.slice(2)}
  if(m>59||h>24)return undefined;let v;
@@ -455,7 +578,7 @@ function timeIn(id,val){const bad=S.sheet.bad&&S.sheet.bad.get(id);const has=val
 
 /* ---------- shift sheet: the input screen ---------- */
 function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';return}
- L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):empForm(sh)}</div></div>`}
+ L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):sh.type==='import'?importForm(sh):sh.type==='person'?personForm(sh):empForm(sh)}</div></div>`}
 function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
  const o=r=>{const ok=!e||e.pay==='Salary'||OPEN_ROLES.includes(r.k)||(e.roles||[]).includes(r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${r.k} · ${r.n}${ok?'':' (not certified)'}</option>`};
  return groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
@@ -549,19 +672,22 @@ function saveSettings(){const st=store(),s2=clone(st),v=(id,d)=>$(id)?$(id).valu
  for(const d of DEPTS)dep[d.k]={...(old[d.k]||{}),on:c('d-on-'+d.k,depOn(st).includes(d.k))};
  if(!DEPTS.some(d=>dep[d.k].on)){for(const d of DEPTS)dep[d.k].on=depOn(st).includes(d.k);toast('A store needs at least one department');saveStore({...clone(st)});return}
  for(const k of ['FSV','DET'])if($('d-m-'+k))dep[k].min=+$('d-m-'+k).value||0;
- if($('l-budget')){dep.LUBE.budget=+$('l-budget').value||0;dep.LUBE.min=+$('l-min').value||0;dep.LUBE.needMgr=$('l-mgr').checked;dep.LUBE.hours=Array.from({length:7},(_,wd)=>{const o=$('l-o-'+wd).value,cl=$('l-c-'+wd).value;return o===''||cl===''?null:{open:+o,close:+cl}})}
+ if($('l-budget')){dep.LUBE.budget=+$('l-budget').value||0;dep.LUBE.min=+$('l-min').value||0;dep.LUBE.needMgr=$('l-mgr').checked;{const r=readHours('l');if(r.bad){S.badHrs=`Check the lube hours for ${r.bad}`;dep.LUBE.hours=(old.LUBE||{}).hours||null}else dep.LUBE.hours=r.out}}
  else if(dep.LUBE.on&&!(old.LUBE||{}).hours)dep.LUBE.hours=clone(st.hours||[]);
  s2.dept=dep;
  if($('s-budget')){s2.ppBudget=+$('s-budget').value||0;s2.ppExtra=0;delete s2.budget;delete s2.extra;s2.minStaff=Math.max(0,+$('s-min').value||0);s2.closeOut=+$('s-co').value||0;s2.needMgr=$('s-mgr').checked;
-  s2.hours=Array.from({length:7},(_,wd)=>{const o=$('h-o-'+wd).value,cl=$('h-c-'+wd).value;return o===''||cl===''?null:{open:+o,close:+cl}})}
+  {const r=readHours('h');if(r.bad)S.badHrs=`Check the open hours for ${r.bad}. Type them like 8a and 730p, or 800 and 1930`;else s2.hours=r.out}}
  saveStore(s2)}
 let toastT;function toast(msg){clearTimeout(toastT);let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t)}t.textContent=msg;toastT=setTimeout(()=>t.remove(),2600)}
 
 /* ---------- events ---------- */
 document.addEventListener('change',ev=>{const t=ev.target;
  if(t.id&&t.id.startsWith('d-on-')){saveSettings();return}
+ if(t.id==='csv-emp'||t.id==='csv-ppl'){readCsv(t,t.id==='csv-emp'?'emp':'ppl');return}
+ if(t.id==='hubF'){S.hubF=t.value;render();return}
  if(t.id==='storeSel'){S.storeId=t.value;try{localStorage.setItem('sched.store',t.value)}catch(e){}render();return}
  if(S.sheet&&S.sheet.type==='shift'&&t.id&&t.id.startsWith('f-')){pullShift();setTimeout(()=>{const f=document.activeElement&&document.activeElement.id;renderSheet();const n=f&&$(f);if(n){n.focus();if(n.select)n.select()}},0)}});
+document.addEventListener('focusout',e=>{const t=e.target;if(!t.classList||!t.classList.contains('hr'))return;const v=t.value.trim();if(!v)return;const isC=/-c-/.test(t.id),o=isC?parseT(($(t.id.replace('-c-','-o-'))||{}).value):null,m=isC&&o!=null?closeT(v,o):parseT(v);if(m==null){t.classList.add('bad');return}t.classList.remove('bad');t.value=tm(m)});
 document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('tin'))setTimeout(()=>e.target.select(),0)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet){S.sheet=null;renderSheet()}});
 document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.target.closest('.lane'))return}const el=ev.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
@@ -569,6 +695,21 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  const st=store();
  switch(a){
  case 'signIn':case 'signUp':case 'forgot':case 'signOut':case 'setPw':authAct(a);break;
+ case 'csvPick':$('csv-'+el.dataset.k).click();break;
+ case 'tpl':el.dataset.k==='emp'?dlCsv('employees-template.csv',EMP_TPL):dlCsv('people-template.csv',PPL_TPL);break;
+ case 'doImport':doImport();break;
+ case 'hubF':S.hubF=el.dataset.v;render();break;
+ case 'goStore':S.storeId=el.dataset.id;try{localStorage.setItem('sched.store',S.storeId)}catch(e){}S.tab='week';render();scrollTo(0,0);break;
+ case 'editPerson':{const em=el.dataset.em,p=em&&people().find(x=>x.email===em);S.sheet={type:'person',isNew:!p,d:p?clone(p):{email:'',name:'',role:'gm',admin:false,stores:[]}};renderSheet();break}
+ case 'pStore':{pullPerson();const d=S.sheet.d,id=el.dataset.id;d.stores=d.stores.includes(id)?d.stores.filter(x=>x!==id):[...d.stores,id];renderSheet();break}
+ case 'pAll':{pullPerson();S.sheet.d.stores=el.dataset.on?Object.keys(S.stores):[];renderSheet();break}
+ case 'savePerson':{pullPerson();const d=S.sheet.d;if(!/^\S+@\S+\.\S+$/.test(d.email)){toast('Enter a full email address');break}
+  if(S.sheet.isNew&&people().some(p=>p.email===d.email)){toast('That email is already on the list. Tap their name to edit');break}
+  if(!d.admin&&!d.stores.length){toast('Check at least one store');break}
+  const p={email:d.email,name:d.name,role:d.admin?'rm':d.role,stores:d.stores};S.sheet=null;renderSheet();
+  savePerson(p).then(()=>{toast('Saved');loadMembers()},()=>{toast("Couldn't save. Try again");loadMembers()});break}
+ case 'delPerson':S.sheet.confirmDel=true;renderSheet();break;
+ case 'delPerson2':{const em=S.sheet.d.email;S.sheet=null;renderSheet();SB.from('members').delete().eq('email',em).neq('role','admin').then(({error})=>{toast(error?"Couldn't remove them":'Removed');loadMembers()});break}
  case 'memAdd':{const em=($('mem-em').value||'').trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(em)){toast('Enter a full email address');break}
   SB.from('members').upsert({email:em,store:st.id,role:'gm'}).then(({error})=>{if(error)toast("Couldn't add them");else{toast(em+' can now open '+st.name);loadMembers()}});break}
  case 'memDel':{const em=el.dataset.em;if(!confirm('Remove '+em+' from '+st.name+'?'))break;
@@ -603,10 +744,11 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'saveEmp':{pullEmp();const d=S.sheet.d;if(!d.name){toast('Add a name first');break}const s2=clone(st),idx=(st.roster||[]).findIndex(x=>x.id===d.id);s2.roster=(s2.roster||[]).filter(x=>x.id!==d.id);idx<0?s2.roster.push(d):s2.roster.splice(idx,0,d);S.sheet=null;saveStore(s2);toast('Saved');break}
  case 'delEmp':pullEmp();S.sheet.confirmDel=true;renderSheet();break;
  case 'delEmp2':{const id=S.sheet.d.id,s2=clone(st);s2.roster=s2.roster.filter(x=>x.id!==id);S.sheet=null;saveStore(s2);const wk=week();if(wk.shifts.some(s=>s.emp===id)){const w2=clone(wk);w2.shifts=w2.shifts.filter(s=>s.emp!==id);saveWeek(w2)}toast('Removed');break}
- case 'saveStore':saveSettings();toast('Settings saved');break;
- case 'newStore':{if(!S.owner)break;const id='store-'+uid(),nn=($('new-name')&&$('new-name').value.trim())||'New store';S.storeId=id;S.tab='team';saveStore({id,name:nn,dept:{EXP:{on:true}},ppBudget:0,ppExtra:0,minStaff:2,needMgr:true,hours:Array.from({length:7},()=>({open:480,close:1170})),roster:[]});toast('Store added. Fill in its details below');break}
+ case 'saveStore':S.badHrs=null;saveSettings();toast(S.badHrs||'Settings saved');break;
+ case 'newStore':{if(!S.owner)break;const id='store-'+uid(),nn=($('new-name')&&$('new-name').value.trim())||'New store';S.storeId=id;S.tab='team';if(storeByName(nn)){toast('There\'s already a store with that name');S.storeId=storeByName(nn).id;break}saveStore({id,name:nn,...newStoreDefaults(),roster:[]});toast('Store added. Fill in its details below');break}
  case 'anchor':{const k=el.dataset.n==='0'?S.weekKey:keyOf(addDays(fromKey(S.weekKey),-7));S.payAnchor=k;subWeek();render();save('app/config',{weekStartDay:S.weekStartDay,payAnchor:k});toast('Pay periods updated');break}
  }});
+document.body.insertAdjacentHTML('beforeend','<input type="file" id="csv-emp" accept=".csv,text/csv" hidden><input type="file" id="csv-ppl" accept=".csv,text/csv" hidden>');
 render();boot().catch(()=>{S.status='nodb';render()});
 }
 </script>
