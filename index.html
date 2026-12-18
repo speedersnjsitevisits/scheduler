@@ -139,15 +139,17 @@ const SUPABASE_KEY='sb_publishable_WQWd5CtlrBeEyYKecGbSwA_SzKM_S2l';
 const DEPTS=[{k:'EXP',n:'Express'},{k:'FSV',n:'Full service'},{k:'LUBE',n:'Lube'},{k:'DET',n:'Detail'}];
 const DN=Object.fromEntries(DEPTS.map(d=>[d.k,d.n]));
 const ROLES=[
- {k:'GMD',n:'GM duties',c:'#1f2937',d:'EXP'},{k:'SL',n:'Site leader',c:'#00a862',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#2563eb',d:'EXP'},
- {k:'ERO',n:'Entry ride operator',c:'#ea580c',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#7c3aed',d:'EXP'},
- {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#a16207',d:'FSV'},{k:'FSI',n:'Interior',c:'#ca8a04',d:'FSV'},{k:'FSD',n:'Dry / finish',c:'#d97706',d:'FSV'},{k:'VAC',n:'Vacuum',c:'#b45309',d:'FSV',st:1},{k:'WIN',n:'Windows',c:'#0e7490',d:'FSV',st:1},{k:'TIR',n:'Tire shine',c:'#57534e',d:'FSV',st:1},
+ {k:'GMD',n:'GM duties',c:'#3b1287',d:'EXP'},{k:'SL',n:'Site leader',c:'#e0116f',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#d0103a',d:'EXP'},
+ {k:'ERO',n:'Entry ride operator',c:'#2563eb',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#1d5b55',d:'EXP'},
+ {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#f4909e',d:'FSV'},{k:'FSI',n:'Interior',c:'#a78bfa',d:'FSV',st:1},{k:'FSD',n:'Drying / Secado',c:'#10b981',d:'FSV',st:1},{k:'VAC',n:'Vacuum / Aspiradora',c:'#f97316',d:'FSV',st:1},{k:'WIN',n:'Glass / Vidrios',c:'#67e8f9',d:'FSV',st:1},{k:'TIR',n:'Tire shine / Brillo de llantas',c:'#a3e635',d:'FSV',st:1},{k:'MAT',n:'Mat cleaner / Limpieza de tapetes',c:'#facc15',d:'FSV',st:1},
  {k:'LMG',n:'Lube manager',c:'#042f2e',d:'LUBE'},{k:'LSW',n:'Service writer',c:'#164e63',d:'LUBE'},{k:'LUB',n:'Upper bay tech',c:'#0d9488',d:'LUBE'},{k:'LLB',n:'Lower bay / pit',c:'#115e59',d:'LUBE'},{k:'LT',n:'Lube tech',c:'#0f766e',d:'LUBE'},
  {k:'DTL',n:'Detail lead',c:'#3f6212',d:'DET'},{k:'DT',n:'Detail tech',c:'#65a30d',d:'DET'},
- {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#6b7280',d:null},{k:'MISC',n:'Other',c:'#db2777',d:null}];
+ {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#a8a29e',d:null},{k:'MISC',n:'Other',c:'#475569',d:null}];
 const RC=Object.fromEntries(ROLES.map(r=>[r.k,r.c]));RC.BRK='#8a8a8a';
 const RD=Object.fromEntries(ROLES.map(r=>[r.k,r.d]));
-const OPEN_ROLES=['TR','MT','MISC'];const STATION=new Set(['FSI','FSD','VAC','WIN','TIR']);
+const OPEN_ROLES=['TR','MT','MISC'];const STATION=new Set(['FSI','FSD','VAC','WIN','TIR','MAT']);
+const INK=c=>{const h=(c||'#555').replace('#','');const [r,g,b]=[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);return (0.299*r+0.587*g+0.114*b)>0.55?'#111':'#fff'};
+const LAB=k=>STATION.has(k)?(ROLES.find(r=>r.k===k)||{}).n||k:k;
 const certOK=(e,r)=>!e||e.pay==='Salary'||OPEN_ROLES.includes(r)||(e.roles||[]).includes(r)||(STATION.has(r)&&(e.roles||[]).some(x=>x==='FS'||x==='FSL'||STATION.has(x)));const MGR_ROLES=['GMD','SL','LMG','LSW'];
 const JOBS=ROLES.filter(r=>r.d&&!r.st).map(r=>[r.k,r.k==='GMD'?'GM / management':r.n,r.d]);
 const JK=JOBS.map(j=>j[0]);const OT=40,NEAR=20;
@@ -299,7 +301,7 @@ const storeNames=ids=>ids.map(i=>S.stores[i]&&S.stores[i].name).filter(Boolean).
 function parseCSV(txt){const rows=[];let row=[],f='',q=false;txt=txt.replace(/^\uFEFF/,'');for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&txt[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f!==''||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()!==''))}
 function csvObjs(txt){const r=parseCSV(txt);if(!r.length)return[];const h=r[0].map(x=>x.trim().toLowerCase().replace(/[^a-z0-9]/g,''));return r.slice(1).map((v,i)=>{const o={_line:i+2};h.forEach((k,j)=>{if(k)o[k]=(v[j]||'').trim()});return o})}
 const pick=(o,...ks)=>{for(const k of ks)if(o[k])return o[k];return ''};
-const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT',vac:'VAC',vacuum:'VAC',vacuums:'VAC',window:'WIN',windows:'WIN',glass:'WIN',tire:'TIR',tires:'TIR',tireshine:'TIR',tiredressing:'TIR',interior:'FSI',dry:'FSD',towel:'FSD',towels:'FSD',finish:'FSD'};
+const JOB_ALIAS={gm:'GMD',generalmanager:'GMD',mit:'GMD',manager:'GMD',managerintraining:'GMD',assistantmanager:'GMD',agm:'GMD',gmduties:'GMD',sitelead:'SL',lubetech:'LT',supervisor:'SL',shiftsupervisor:'SL',shiftlead:'SL',fullservice:'FS',fs:'FS',lotattendant:'LC',entryrideoperator:'ERO',serviceadvisor:'CSA',salesadvisor:'CSA',detailer:'DT',detail:'DT',vac:'VAC',vacuum:'VAC',vacuums:'VAC',window:'WIN',windows:'WIN',glass:'WIN',tire:'TIR',tires:'TIR',tireshine:'TIR',tiredressing:'TIR',mat:'MAT',mats:'MAT',matcleaner:'MAT',matcleaning:'MAT',drying:'FSD',glass:'WIN',interior:'FSI',dry:'FSD',towel:'FSD',towels:'FSD',finish:'FSD'};
 for(const r of ROLES){JOB_ALIAS[r.k.toLowerCase()]=r.k;JOB_ALIAS[r.n.toLowerCase().replace(/[^a-z0-9]/g,'')]=r.k}
 const jobOf=t=>JOB_ALIAS[(t||'').toLowerCase().replace(/[^a-z0-9]/g,'')]||null;
 const splitList=t=>(t||'').split(/[;,|]+|\s\/\s/).map(x=>x.trim()).filter(Boolean);
@@ -505,7 +507,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
  if(S.dept&&!depOn(st).includes(S.dept))S.dept='';const dk=S.dept,lv=dk==='LUBE'||(!dk&&!washOn(st)),sh=wk.shifts.filter(s=>s.day===S.day),h=hoursFor(st,wdOf(S.day),lv),min=lv?+LC(st).min||0:dk?deptMin(st,dk):+st.minStaff||0,co=lv?0:+st.closeOut||0,needM=lv?LC(st).needMgr:st.needMgr,cset=dk?[dk]:washOn(st)?washSet(st):['LUBE'];
  const dsel=multi(st)?`<div class="pal"><span class="note">Show:</span>${[['','Everyone'],...depOn(st).map(k=>[k,DN[k]])].map(([k,n])=>`<button class="pc${dk===k?' on':''}" data-act="dept" data-k="${k}">${n}</button>`).join('')}</div>`:'';
  const undo=S.undo.length&&S.undo[S.undo.length-1].k===S.storeId+S.weekKey;
- const pal=S.canWrite?`<div class="pal"><span class="note">Drag to paint:</span>${[['','Off'],...rolesFor(st,dk).map(r=>[r.k,r.k]),['BRK','Break'],['ERASE','Erase']].map(([k,n])=>`<button class="pc${S.brush===k?' on':''}" data-act="brush" data-k="${k}"${k&&k!=='ERASE'?` style="--c:${RC[k]}"`:''}>${n}</button>`).join('')}${undo?'<button class="pc" data-act="undo">↶ Undo</button>':''}</div>
+ const pal=S.canWrite?`<div class="pal"><span class="note">Drag to paint:</span>${[['','Off'],...rolesFor(st,dk).map(r=>[r.k,LAB(r.k)]),['BRK','Break'],['ERASE','Erase']].map(([k,n])=>`<button class="pc${S.brush===k?' on':''}" data-act="brush" data-k="${k}"${k&&k!=='ERASE'?` style="--c:${RC[k]}"`:''}>${n}</button>`).join('')}${undo?'<button class="pc" data-act="undo">↶ Undo</button>':''}</div>
  <p class="note" style="margin:0 0 8px">${S.brush?`Drag across anyone's row to ${S.brush==='ERASE'?'erase that time':S.brush==='BRK'?'put a break inside their shift':'paint '+S.brush}. Tap Off when done.`:'Pick a role to paint shifts in. On a computer you can also drag the ends of a bar, slide a break, or drag a bar to move it. Tap a bar to type exact times.'}</p>`:'';
  const head=`<div class="days">${days}</div><div class="row" style="margin-bottom:8px"><h2>${WDL[wdOf(S.day)]}</h2><span class="note">${h?`Open ${tm(h.open)}–${tm(h.close)}${co?` · close-out till ${tm(h.close+co)}`:''}`:'Closed'}${min?` · need ${min} ${lv||(dk&&dk!=='EXP')?'in '+(dk?DN[dk]:'Lube'):'on site'}`:''}</span><span class="sp"></span>${sh.length&&wk.status==='posted'?`<button class="btn" data-act="print" data-k="day" data-d="${dk}">Print ${dk?DN[dk]+' ':''}day</button>`:''}</div>`+dsel+pal;
  if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button><button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button></div>':''}`;
@@ -516,7 +518,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
  const band=h?`<div class="open" style="left:${x(h.open)}px;width:${x(h.close+co)-x(h.open)}px"></div>`:'';
  const flagged=new Set(iss.filter(i=>i.sid&&i.sev==='bad').map(i=>i.sid));
  const shown=sh.filter(s=>inDept(st,s,dk)),people=S.brush?team(st).filter(e=>!dk||homeDept(e)===dk||shown.some(s=>s.emp===e.id)):[...new Set(shown.map(s=>s.emp))].sort((a,b)=>ord(a)-ord(b)).map(id=>emp(st,id)||{id,name:'Removed'});
- const bar=s=>{const parts=pieces(s).map(g=>{const w=(g.e-g.s)/60*PX;return g.k==='GAP'?`<i class="gap" style="width:${w}px"></i>`:`<i class="${g.k==='BRK'?'br':''}" data-k="${g.k}" data-s="${g.s}" data-e="${g.e}" style="width:${w}px;${g.k==='BRK'?'':'background:'+(RC[g.k]||'#555')}" title="${g.k==='BRK'?'Break':g.k} ${tm(g.s)}–${tm(g.e)}">${w>=34?(g.k==='BRK'?'':g.k):''}</i>`}).join('');
+ const bar=s=>{const parts=pieces(s).map(g=>{const w=(g.e-g.s)/60*PX;return g.k==='GAP'?`<i class="gap" style="width:${w}px"></i>`:`<i class="${g.k==='BRK'?'br':''}" data-k="${g.k}" data-s="${g.s}" data-e="${g.e}" style="width:${w}px;${g.k==='BRK'?'':'background:'+(RC[g.k]||'#555')+';color:'+INK(RC[g.k])}" title="${g.k==='BRK'?'Break':LAB(g.k)} ${tm(g.s)}–${tm(g.e)}">${w>=34?(g.k==='BRK'?'':(STATION.has(g.k)?(w>=150?LAB(g.k):w>=70?LAB(g.k).split(' / ')[0]:g.k):g.k)):''}</i>`}).join('');
   return `<button class="bar${flagged.has(s.id)?' flag':''}" data-act="editShift" data-id="${s.id}" style="left:${x(s.start)}px;width:${x(s.end)-x(s.start)}px" aria-label="${tm(s.start)} to ${tm(s.end)}">${parts}${S.canWrite?'<span class="hl"></span><span class="hr"></span>':''}</button>`};
  const rows=people.map(e=>`<div class="tlr"><div class="nm" title="${esc(e.name)}">${esc(e.name)}</div><div class="lane${S.brush?' paint':''}" data-emp="${esc(e.id)}" style="width:${W}px">${band}${grid}${sh.filter(s=>s.emp===e.id).map(bar).join('')}</div></div>`).join('');
  const cv=coverage(st,wk,S.day,cset);let cells='';
@@ -524,7 +526,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
   const cls=inOpen?(n<(m<h.close?min:1)?'low':'ok')+(needM&&Math.min(...sub.map(cv.mgr))<1?' nm2':''):'';if(n||inOpen)cells+=`<div class="cov ${cls}" style="left:${x(m)+1}px;width:${PX/2-2}px">${n}</div>`}
  return head+`<div class="tl${people.length>15?' dense':''}"><div style="width:${W+112}px"><div class="tlr ax"><div class="nm" style="border:0"></div><div class="lane" style="width:${W}px">${ticks}</div></div>${rows}
  <div class="tlr" style="background:var(--soft)"><div class="nm" style="background:var(--soft)"># ${deptLabel(st,dk)}</div><div class="lane" style="width:${W}px">${cells}</div></div></div></div>
- <div class="legend">${rolesFor(st,dk).map(r=>`<span><i style="background:${r.c}"></i>${r.k} ${r.n}</span>`).join('')}<span><i style="background:#8a8a8a"></i>Break</span></div>${issueList(iss.filter(i=>(i.day===S.day||(i.sid&&sidDay[i.sid]===S.day&&i.day==null))&&(!dk||i.dept===dk||(i.sid&&inDept(st,wk.shifts.find(x=>x.id===i.sid)||{segs:[]},dk))||(dk==='EXP'&&!i.dept&&!i.sid))))}`}
+ <div class="legend">${rolesFor(st,dk).map(r=>`<span><i style="background:${r.c}"></i>${STATION.has(r.k)?r.n:r.k+' '+r.n}</span>`).join('')}<span><i style="background:#8a8a8a"></i>Break</span></div>${issueList(iss.filter(i=>(i.day===S.day||(i.sid&&sidDay[i.sid]===S.day&&i.day==null))&&(!dk||i.dept===dk||(i.sid&&inDept(st,wk.shifts.find(x=>x.id===i.sid)||{segs:[]},dk))||(dk==='EXP'&&!i.dept&&!i.sid))))}`}
 
 /* ---------- drag editing on the day timeline ---------- */
 const snap=m=>Math.round(m/15)*15;
@@ -573,7 +575,7 @@ function weekView(){const st=store(),wk=week(),start=fromKey(S.weekKey),t=totals
  const head=`<tr><th>Employee</th>${Array.from({length:7},(_,i)=>`<th>${WD[wdOf(i)]} ${md(addDays(start,i))}</th>`).join('')}<th class="n">Hrs</th><th class="n">Max</th></tr>`;
  const body=team(st).map(e=>{const h=empWeekHrs(wk,e.id);const cells=Array.from({length:7},(_,i)=>{const ss=wk.shifts.filter(s=>s.emp===e.id&&s.day===i).sort((a,b)=>a.start-b.start);
    if(!ss.length)return `<td>${(e.off||[]).includes(wdOf(i))?'<span class="cell"><small>Off</small></span>':''}</td>`;
-   return `<td>${ss.map(s=>`<span class="cell${bad.has(s.id)?' x':''}">${tm(s.start)}–${tm(s.end)} <small>${rolesOf(s).join('/')}</small></span>`).join('')}</td>`}).join('');
+   return `<td>${ss.map(s=>`<span class="cell${bad.has(s.id)?' x':''}">${tm(s.start)}–${tm(s.end)} <small>${rolesOf(s).map(LAB).join(', ')}</small></span>`).join('')}</td>`}).join('');
   const over=e.max&&h>e.max,o=e.pay!=='Salary'&&h>OT;
   return `<tr><td class="who">${esc(e.name)}</td>${cells}<td class="n${over?' over':o?' ot':''}">${hrs(h)}${o?' <small>OT</small>':''}</td><td class="n">${e.max||''}</td></tr>`}).join('');
  const foot=`<tr><th>Total</th>${t.byDay.map(v=>`<th>${hrs(v)}</th>`).join('')}<th class="n">${hrs(t.all)}</th><th></th></tr>`;
@@ -637,7 +639,7 @@ function timeIn(id,val){const bad=S.sheet.bad&&S.sheet.bad.get(id);const has=val
 function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';return}
  L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):sh.type==='import'?importForm(sh):sh.type==='person'?personForm(sh):sh.type==='view'?viewForm(sh):empForm(sh)}</div></div>`}
 function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
- const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${r.k} · ${r.n}${ok?'':' (not certified)'}</option>`};
+ const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${STATION.has(r.k)?r.n:r.k+' · '+r.n}${ok?'':' (not certified)'}</option>`};
  return groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
 function shiftForm(sh){const st=store(),wk=week(),d=sh.d,e=emp(st,d.emp),others=wk.shifts.filter(s=>s.id!==d.id);
  const draft={...d,start:Math.min(...d.segs.map(p=>p.s)),end:Math.max(...d.segs.map(p=>p.e))};
@@ -701,7 +703,7 @@ async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u
  const title=(t,sub)=>{doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(t,30,38);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(sub,30,54);doc.setTextColor(20)};
  const DL=dk?' · '+DN[dk]:'';
  const weekPage=()=>{title(`${st.name}${DL} schedule`,`Week of ${md(start)} – ${md(addDays(start,6))}`);
-  const body=team(st).filter(e=>wk.shifts.some(s=>s.emp===e.id&&inDept(st,s,dk))).map(e=>[e.name,...Array.from({length:7},(_,i)=>wk.shifts.filter(s=>s.emp===e.id&&s.day===i&&inDept(st,s,dk)).sort((a,b)=>a.start-b.start).map(s=>`${tm(s.start)} – ${tm(s.end)}\n${rolesOf(s).join('/')}`).join('\n'))]);
+  const body=team(st).filter(e=>wk.shifts.some(s=>s.emp===e.id&&inDept(st,s,dk))).map(e=>[e.name,...Array.from({length:7},(_,i)=>wk.shifts.filter(s=>s.emp===e.id&&s.day===i&&inDept(st,s,dk)).sort((a,b)=>a.start-b.start).map(s=>`${tm(s.start)} – ${tm(s.end)}\n${rolesOf(s).map(LAB).join(', ')}`).join('\n'))]);
   doc.autoTable({head:[['Employee',...Array.from({length:7},(_,i)=>`${WD[wdOf(i)]} ${md(addDays(start,i))}`)]],body,startY:66,theme:'grid',styles:{fontSize:10,cellPadding:5,valign:'top',textColor:20,minCellHeight:30},headStyles:{fillColor:[11,11,16],textColor:255},columnStyles:{0:{fontStyle:'bold',cellWidth:110}},margin:{left:30,right:30}})};
  const lv=dk==='LUBE'||(!dk&&!washOn(st)),cset=dk?[dk]:washOn(st)?washSet(st):['LUBE'];
  const dayPage=(d,first)=>{const all=wk.shifts.filter(s=>s.day===d&&inDept(st,s,dk)).sort((a,b)=>ord(a.emp)-ord(b.emp)||a.start-b.start),h=hoursFor(st,wdOf(d),lv);
@@ -718,7 +720,7 @@ async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u
     doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(Math.min(10,RH*.45));doc.text(doc.splitTextToSize(e?e.name:'?',NW-6)[0],L,y+RH*.62);
     doc.setFont('helvetica','normal');doc.text(`${tm(s.start)} – ${tm(s.end)}`,L+NW,y+RH*.62);
     for(const g of pieces(s)){if(g.k==='GAP')continue;const x0=x(g.s),w=x(g.e)-x0;doc.setFillColor(...rgb(RC[g.k]||'#555555'));doc.rect(x0,y+2,w,RH-4,'F');
-     const lab=g.k==='BRK'?'brk':g.k;doc.setFontSize(Math.min(8,RH*.38));if(w>doc.getTextWidth(lab)+4){doc.setTextColor(255);doc.text(lab,x0+w/2,y+RH*.62,{align:'center'})}}});
+     doc.setFontSize(Math.min(8,RH*.38));const lab=g.k==='BRK'?'brk':([LAB(g.k),LAB(g.k).split(' / ')[0],g.k].find(t=>w>doc.getTextWidth(t)+4)||g.k);if(w>doc.getTextWidth(lab)+4){doc.setTextColor(g.k!=='BRK'&&INK(RC[g.k])==='#111'?20:255);doc.text(lab,x0+w/2,y+RH*.62,{align:'center'})}}});
    if(!last){doc.setDrawColor(210);doc.line(L,top+RH*rows,X1,top+RH*rows);return}
    const yF=top+RH*(sh.length+1),cv=coverage(st,wk,d,cset);doc.setDrawColor(150);doc.line(L,yF,X1,yF);doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text('# '+deptLabel(st,dk),L,yF+RH*.62);doc.setFont('helvetica','normal');
    for(let m=A;m<B;m+=30){const n=Math.min(...[0,5,10,15,20,25].map(k=>cv.count(m+k)));if(n||(h&&m>=h.open&&m<h.close))doc.text(String(n),x(m)+(x(m+30)-x(m))/2,yF+RH*.62,{align:'center'})}
