@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Scheduler</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a plain shop tool — the Excel scheduler, done right.
+   IDEA: the schedule taped up in the office: roster in, shifts built in parts, two clean printouts.
+   PICTURE: the day timeline — a bar per person, colored by what they're doing hour by hour.
+   COLOUR and TYPE: white / ink #0b0b10, green #00a862 for good, red #d92d20 for problems; Space Grotesk + Inter.
+   LAYOUT: sticky header (store, week, hours), three tabs (Day, Week, Team), working view below; phone first. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b0d0c);--ink:light-dark(#0b0b10,#eef2ef);--mute:light-dark(#5b616e,#9aa39e);
+--line:light-dark(#e4e7ec,#232a26);--soft:light-dark(#f4f6f5,#141917);--card:light-dark(#ffffff,#111513);
+--go:#00a862;--goSoft:light-dark(#e6f7ef,#0d2a1d);--bad:#d92d20;--badSoft:light-dark(#fdecea,#3a1512);
+--warn:#b54708;--warnSoft:light-dark(#fff4e5,#33230d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h2,h3,.num{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600}
+h2{font-size:22px;margin:0 0 4px;line-height:1.15}h3{font-size:17px;margin:0}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+select,input{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
+input[type=checkbox]{height:20px;width:20px;accent-color:var(--go)}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(4vw,12px) 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}.sp>select{width:100%}
+.store{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;font-size:18px;border:0;padding-left:0;max-width:60vw;background:transparent}
+.wk{display:flex;align-items:center;gap:2px}
+.ib{height:44px;min-width:44px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.wkl{font-weight:600;white-space:nowrap;padding:0 6px;font-size:15px}
+.meter{margin:10px 0 8px}.mbar{height:10px;border-radius:6px;background:var(--soft);overflow:hidden}
+.mbar i{display:block;height:100%;background:var(--go);border-radius:6px}.mbar.over i{background:var(--bad)}.mbar.near i{background:var(--warn)}
+.mt{display:flex;justify-content:space-between;font-size:14px;color:var(--mute);margin-top:4px;gap:8px;flex-wrap:wrap}
+.mt b{color:var(--ink);font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px}
+.tabs{display:flex;gap:4px}
+.tab{flex:1;height:44px;border:0;background:none;border-bottom:3px solid transparent;font-weight:600;color:var(--mute)}
+.tab.on{color:var(--ink);border-color:var(--go)}
+main{padding:14px max(4vw,12px) 90px;max-width:1240px;margin:0 auto}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.c-bad{background:var(--badSoft);color:var(--bad)}.c-warn{background:var(--warnSoft);color:var(--warn)}.c-ok{background:var(--goSoft);color:var(--go)}.c-mute{background:var(--soft);color:var(--mute)}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:12px}
+.day{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 2px;text-align:center;position:relative}
+.day.on{border-color:var(--ink);background:var(--soft)}
+.day b{display:block;font-size:13px}.day span{display:block;font-size:11px;color:var(--mute);line-height:1.3}
+.day em{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--bad)}.day em.w{background:var(--warn)}
+.tl{border:1px solid var(--line);border-radius:12px;overflow-x:auto;background:var(--card)}
+.tlr{display:flex;align-items:center;height:46px;border-top:1px solid var(--line)}
+.tlr.ax{height:28px;border-top:0;font-size:12px;color:var(--mute)}
+.dense .tlr{height:34px}.dense .tlr.ax{height:26px}.dense .bar,.dense .cov{top:4px;height:26px}
+.nm{position:sticky;left:0;z-index:2;width:112px;flex:none;padding:0 8px;background:var(--card);font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:100%;display:flex;align-items:center;border-right:1px solid var(--line)}
+.lane{position:relative;flex:none;height:100%}
+.tick{position:absolute;top:0;bottom:0;border-left:1px solid var(--line)}.tick span{position:absolute;left:3px;top:6px;white-space:nowrap}
+.open{position:absolute;top:0;bottom:0;background:var(--goSoft);opacity:.55}
+.bar{position:absolute;top:8px;height:30px;border:0;padding:0;background:none;display:flex}
+.bar i{height:100%;display:flex;align-items:center;justify-content:center;color:#fff;font-style:normal;font-size:11px;font-weight:600;overflow:hidden;white-space:nowrap;flex:none}
+.bar i:first-child{border-radius:7px 0 0 7px}.bar i:last-child{border-radius:0 7px 7px 0}
+.bar i.br{background:repeating-linear-gradient(45deg,#fff3 0 3px,#0003 3px 6px),#8a8a8a}
+.bar i.gap{background:none;border-top:2px dashed var(--mute);height:0;align-self:center}
+.bar .hl,.bar .hr{position:absolute;top:0;bottom:0;width:9px;cursor:ew-resize;z-index:2}.bar .hl{left:-3px}.bar .hr{right:-3px}
+.bar:hover .hl,.bar:hover .hr{background:rgba(0,0,0,.18);border-radius:4px}
+.lane.paint{touch-action:none;cursor:crosshair}.lane.paint .bar{pointer-events:none}
+.ghost{position:absolute;top:6px;bottom:6px;border-radius:7px;opacity:.6;pointer-events:none;z-index:4;color:#fff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;white-space:nowrap;outline:2px solid var(--ink)}
+.pal{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 6px}
+.pc{height:36px;min-width:44px;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600;border-left:6px solid var(--c,var(--line))}
+.pc.on{background:var(--ink);color:var(--bg);border-color:var(--ink);border-left-color:var(--c,var(--ink))}
+.bar.flag{outline:2px solid var(--bad);outline-offset:2px;border-radius:8px}
+.cov{position:absolute;top:8px;height:30px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;border-radius:4px;color:var(--mute)}
+.cov.ok{background:var(--goSoft);color:var(--go)}.cov.low{background:var(--bad);color:#fff}.cov.nm2{box-shadow:inset 0 -3px 0 var(--warn)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--mute);margin:10px 0}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.btn{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 16px;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.go{background:var(--go);color:#fff;border-color:var(--go)}.btn.del{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:default}
+.fab{position:fixed;right:max(4vw,14px);bottom:max(18px,env(safe-area-inset-bottom));z-index:6;height:54px;border-radius:27px;padding:0 22px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.issues{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:6px}
+.issues li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;font-size:14px}
+.issues li.bad{background:var(--badSoft)}.issues li.warn{background:var(--warnSoft)}.issues li b{white-space:nowrap}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;color:var(--mute)}
+.wt{width:100%;border-collapse:collapse;font-size:14px}
+.wt th,.wt td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+.wt th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+.wt .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.wt .who{font-weight:600;white-space:nowrap;position:sticky;left:0;background:var(--bg)}
+.cell{display:block;white-space:nowrap;font-size:13px}.cell small{color:var(--mute)}.cell.x{color:var(--bad);font-weight:600}
+.over{color:var(--bad);font-weight:600}.ot{color:var(--warn);font-weight:600}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--card);margin-top:14px}
+.scroll{overflow-x:auto}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.kv div{background:var(--soft);border-radius:10px;padding:10px 12px}.kv span{display:block;font-size:13px;color:var(--mute)}
+.kv b{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:22px}
+.list{display:grid;gap:8px}
+.emp{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);width:100%;text-align:left}
+.emp .r{font-size:13px;color:var(--mute)}.emp .job{min-width:44px;justify-content:center}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600}.auth{max-width:420px;margin:24px auto;display:grid;gap:12px}.mem{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e5e5e5)}
+.lbl{display:grid;gap:4px;font-size:14px;font-weight:600}.lbl small{font-weight:400;color:var(--mute)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.picks{display:flex;flex-wrap:wrap;gap:6px}
+.pk{height:40px;min-width:44px;border:1px solid var(--line);border-radius:20px;background:var(--card);padding:0 12px;font-size:14px;font-weight:600}
+.pk.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:600px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px max(18px,env(safe-area-inset-bottom));display:grid;gap:12px}
+@media(min-width:700px){.scrim{align-items:center}.sheet{border-radius:18px}}
+.part{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 44px;gap:6px;align-items:start}
+.part.hd{font-size:12px;color:var(--mute);font-weight:600}
+.tw{display:flex;gap:4px}.tin{width:100%;font-variant-numeric:tabular-nums;padding:0 8px}
+.ap{font-size:12px;font-weight:600;min-width:40px;padding:0}
+.badin{border-color:var(--bad)}.badtxt{grid-column:1/-1;color:var(--bad);font-size:13px;margin-top:-2px}
+.note{font-size:13px;color:var(--mute)}
+.banner{padding:10px 12px;border-radius:10px;background:var(--warnSoft);color:var(--warn);font-size:14px;margin-bottom:12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:86px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20}
+@media(max-width:600px){.nm{width:92px;font-size:13px}.wt{font-size:13px}.part{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.part .rs{grid-column:1/3}.part.hd .rh{display:none}}
+@media(prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
+</style>
+</head>
+<body>
+<header class="top" id="top"><div class="row" style="padding-bottom:10px"><h3>Store scheduler</h3></div></header>
+<main id="main"><div class="empty">Loading schedules…</div></main>
+<div id="layer"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
+<script>
+/* ===== Paste your Supabase project details here ===== */
+const SUPABASE_URL='https://qixrnihxkzwwmajmkjzv.supabase.co';
+const SUPABASE_KEY='sb_publishable_WQWd5CtlrBeEyYKecGbSwA_SzKM_S2l';
+/* ==================================================== */
+{
+/* ---------- roles ---------- */
+const DEPTS=[{k:'EXP',n:'Express'},{k:'FSV',n:'Full service'},{k:'LUBE',n:'Lube'},{k:'DET',n:'Detail'}];
+const DN=Object.fromEntries(DEPTS.map(d=>[d.k,d.n]));
+const ROLES=[
+ {k:'GMD',n:'GM duties',c:'#1f2937',d:'EXP'},{k:'SL',n:'Site leader',c:'#00a862',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#2563eb',d:'EXP'},
+ {k:'ERO',n:'Entry ride operator',c:'#ea580c',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#7c3aed',d:'EXP'},
+ {k:'FSL',n:'Full service lead',c:'#854d0e',d:'FSV'},{k:'FS',n:'Full service attendant',c:'#a16207',d:'FSV'},{k:'FSI',n:'Interior / vac',c:'#ca8a04',d:'FSV'},{k:'FSD',n:'Dry / finish',c:'#d97706',d:'FSV'},
+ {k:'LMG',n:'Lube manager',c:'#042f2e',d:'LUBE'},{k:'LSW',n:'Service writer',c:'#164e63',d:'LUBE'},{k:'LUB',n:'Upper bay tech',c:'#0d9488',d:'LUBE'},{k:'LLB',n:'Lower bay / pit',c:'#115e59',d:'LUBE'},{k:'LT',n:'Lube tech',c:'#0f766e',d:'LUBE'},
+ {k:'DTL',n:'Detail lead',c:'#3f6212',d:'DET'},{k:'DT',n:'Detail tech',c:'#65a30d',d:'DET'},
+ {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#6b7280',d:null},{k:'MISC',n:'Other',c:'#db2777',d:null}];
+const RC=Object.fromEntries(ROLES.map(r=>[r.k,r.c]));RC.BRK='#8a8a8a';
+const RD=Object.fromEntries(ROLES.map(r=>[r.k,r.d]));
+const OPEN_ROLES=['TR','MT','MISC'];const MGR_ROLES=['GMD','SL','LMG','LSW'];
+const JOBS=ROLES.filter(r=>r.d).map(r=>[r.k,r.k==='GMD'?'GM / management':r.n,r.d]);
+const JK=JOBS.map(j=>j[0]);const OT=40,NEAR=20;
+const WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],WDL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+/* ---------- state + helpers ---------- */
+const S={dept:'',brush:'',undo:[],tl:{A:0,B:0,PX:56},skipClick:false,stores:{},weeks:{},pw:{},storeId:null,weekKey:null,tab:'day',day:0,canWrite:true,owner:false,db:null,status:'loading',weekStartDay:4,payAnchor:'2026-11-12',unsubWeek:null,sheet:null};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const clone=o=>JSON.parse(JSON.stringify(o));
+const tm=m=>{const h=Math.floor(m/60)%24,mm=m%60,h12=h%12||12;return h12+(mm?':'+String(mm).padStart(2,'0'):'')+(h<12?'a':'p')};
+const hrs=n=>(Math.round(n*100)/100).toString();
+const pad=n=>String(n).padStart(2,'0');
+const keyOf=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const fromKey=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const md=d=>(d.getMonth()+1)+'/'+d.getDate();
+const weekStartFor=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());return addDays(x,-((x.getDay()-S.weekStartDay+7)%7))};
+const wdOf=i=>(S.weekStartDay+i)%7;
+const store=()=>S.stores[S.storeId]||null;
+const WASH=['EXP','FSV','DET'];
+const LC=st=>((st&&st.dept)||{}).LUBE||{};
+const depOn=st=>{const d=(st&&st.dept)||{},l=DEPTS.map(x=>x.k).filter(k=>k==='EXP'?!(d.EXP&&d.EXP.on===false):d[k]&&d[k].on);return l.length?l:['EXP']};
+const multi=st=>depOn(st).length>1;
+const washOn=st=>depOn(st).some(k=>WASH.includes(k)),lubeOn=st=>depOn(st).includes('LUBE');
+const washSet=st=>depOn(st).includes('EXP')?['EXP']:depOn(st).filter(k=>WASH.includes(k));
+const rolesFor=(st,dk)=>ROLES.filter(r=>dk?(r.d===dk||!r.d):(!r.d||depOn(st).includes(r.d)));
+const lubeB=st=>+LC(st).budget||0;
+const deptMin=(st,k)=>k==='EXP'?+st.minStaff||0:+((st.dept||{})[k]||{}).min||0;
+const deptLabel=(st,dk)=>dk?DN[dk]:washOn(st)?(multi(st)?washSet(st).map(k=>DN[k]).join(' + '):'on site'):'Lube';
+const week=(sid=S.storeId)=>S.weeks[sid]||{shifts:[],status:'none'};
+const emp=(st,id)=>(st.roster||[]).find(e=>e.id===id);
+const mainJob=e=>JK.includes(e.main)?e.main:e.pay==='Salary'?'GMD':(e.roles||[]).find(r=>JK.includes(r))||'CSA';
+const team=st=>(st.roster||[]).map((e,i)=>({e,i})).sort((a,b)=>JK.indexOf(mainJob(a.e))-JK.indexOf(mainJob(b.e))||a.i-b.i).map(o=>o.e);
+const homeDept=e=>RD[mainJob(e)]||'EXP';
+const roleDept=(st,r,id)=>{const on=depOn(st),d=RD[r];if(d&&on.includes(d))return d;const e=emp(st,id),hd=e?homeDept(e):null;return hd&&on.includes(hd)?hd:on[0]};
+const inDept=(st,s,dk)=>!dk||partsOf(s).some(p=>p.r!=='BRK'&&roleDept(st,p.r,s.emp)===dk);
+const ordFn=st=>{const t=team(st).map(e=>e.id);return id=>{const i=t.indexOf(id);return i<0?999:i}};
+
+/* ---------- shifts are built from parts: [{s,e,r}], r = role or BRK ---------- */
+function partsOf(sh){if(Array.isArray(sh.segs)&&sh.segs.length)return sh.segs.slice().sort((a,b)=>a.s-b.s);
+ const out=[],sw=(sh.sw||[]).slice().sort((a,b)=>a.at-b.at);
+ for(let t=sh.start;t<sh.end;t+=5){let r=sh.role;for(const x of sw)if(x.at<=t)r=x.role;if(sh.brk!=null&&t>=sh.brk&&t<sh.brk+30)r='BRK';const l=out[out.length-1];if(l&&l.r===r&&l.e===t)l.e=t+5;else out.push({s:t,e:t+5,r})}
+ return out}
+function slots(sh){const o=[];for(const p of partsOf(sh))for(let t=p.s;t<p.e;t+=5)o.push({t,role:p.r==='BRK'?null:p.r});return o}
+const shiftHrs=sh=>partsOf(sh).reduce((a,p)=>a+(p.r==='BRK'?0:p.e-p.s),0)/60;
+const rolesOf=sh=>[...new Set(partsOf(sh).filter(p=>p.r!=='BRK').map(p=>p.r))];
+function pieces(sh){const o=[];let last=null;for(const p of partsOf(sh)){if(last!=null&&p.s>last)o.push({k:'GAP',s:last,e:p.s});o.push({k:p.r,s:p.s,e:p.e});last=p.e}return o}
+const empWeekHrs=(wk,id)=>wk.shifts.filter(s=>s.emp===id).reduce((a,s)=>a+shiftHrs(s),0);
+function totals(st,wk){let all=0,sal=0;const byDay=Array(7).fill(0),dep={};for(const k of DEPTS)dep[k.k]=0;for(const s of wk.shifts){const h=shiftHrs(s);all+=h;byDay[s.day]+=h;const e=emp(st,s.emp);if(e&&e.pay==='Salary')sal+=h;for(const p of partsOf(s))if(p.r!=='BRK')dep[roleDept(st,p.r,s.emp)]+=(p.e-p.s)/60}return{all,sal,hourly:all-sal,byDay,dep}}
+function otHrs(st,wk){let n=0;for(const e of st.roster||[]){if(e.pay==='Salary')continue;const h=empWeekHrs(wk,e.id);if(h>OT)n+=h-OT}return n}
+const ppB=st=>st.ppBudget!=null?+st.ppBudget||0:(+st.budget||0)*2;
+const ppX=st=>st.ppExtra!=null?+st.ppExtra||0:(+st.extra||0)*2;
+const wkIdx=()=>{const d=Math.round((fromKey(S.weekKey)-fromKey(S.payAnchor))/864e5/7);return((d%2)+2)%2};
+const partnerKey=()=>keyOf(addDays(fromKey(S.weekKey),wkIdx()===0?7:-7));
+function pp(st,cur){const a=totals(st,cur||week(st.id)),b=totals(st,S.pw[st.id]||{shifts:[]}),i=wkIdx();return{i,w1:i?b:a,w2:i?a:b,all:a.all+b.all,sal:a.sal+b.sal,hourly:a.hourly+b.hourly,budget:(washOn(st)?ppB(st)+ppX(st):0)+(lubeOn(st)?lubeB(st):0),wash:WASH.reduce((n,k)=>n+a.dep[k]+b.dep[k],0),lube:a.dep.LUBE+b.dep.LUBE}}
+const hoursFor=(st,wd,lube)=>{const l=lube&&LC(st).hours;const h=(l&&l.length?l:(st.hours||[]))[wd];return h&&h.open!=null&&h.close>h.open?h:null};
+const isMgr=(st,id,role)=>{const e=emp(st,id);return MGR_ROLES.includes(role)||!!(e&&e.pay==='Salary')};
+function coverage(st,wk,day,set){const m=new Map(),g=new Map();for(const s of wk.shifts.filter(x=>x.day===day))for(const sl of slots(s)){if(!sl.role)continue;if(set&&!set.includes(roleDept(st,sl.role,s.emp)))continue;m.set(sl.t,(m.get(sl.t)||0)+1);if(isMgr(st,s.emp,sl.role))g.set(sl.t,(g.get(sl.t)||0)+1)}return{count:t=>m.get(t)||0,mgr:t=>g.get(t)||0}}
+function ranges(ts){const o=[];for(const t of ts){const l=o[o.length-1];if(l&&l.e===t)l.e=t+5;else o.push({s:t,e:t+5})}return o}
+
+/* ---------- flags (manager screen only) ---------- */
+function issues(st,wk){const out=[];if(!st)return out;const min=+st.minStaff||0;
+ for(const e of st.roster||[]){const h=empWeekHrs(wk,e.id);
+  if(e.max&&h>e.max)out.push({sev:'bad',day:null,emp:e.id,msg:`${e.name} is at ${hrs(h)} hrs, over their ${e.max} max`});
+  if(e.pay!=='Salary'&&h>OT)out.push({sev:'warn',day:null,emp:e.id,msg:`${e.name}: ${hrs(h-OT)} hrs of overtime (${hrs(h)} this week)`})}
+ const byKey={};
+ for(const s of wk.shifts){const e=emp(st,s.emp),wd=wdOf(s.day);
+  if(!e){out.push({sev:'bad',day:s.day,sid:s.id,msg:'Shift for someone no longer on the roster'});continue}
+  if((e.off||[]).includes(wd))out.push({sev:'bad',day:s.day,sid:s.id,msg:`${e.name} can't work ${WDL[wd]}s but is scheduled`});
+  if(e.pay!=='Salary'){const bad=rolesOf(s).filter(r=>!OPEN_ROLES.includes(r)&&!(e.roles||[]).includes(r));if(bad.length)out.push({sev:'warn',day:s.day,sid:s.id,msg:`${e.name} isn't certified for ${bad.join(', ')}`})}
+  {let run=0,mx=0;for(const g of pieces(s)){if(g.k==='BRK'||g.k==='GAP')run=0;else{run+=g.e-g.s;mx=Math.max(mx,run)}}if(mx>360)out.push({sev:'warn',day:s.day,sid:s.id,msg:`${e.name}: ${hrs(mx/60)} hrs straight with no break`})}
+  (byKey[s.emp+'|'+s.day]=byKey[s.emp+'|'+s.day]||[]).push(s)}
+ for(const k in byKey){const a=byKey[k].sort((x,y)=>x.start-y.start);for(let i=1;i<a.length;i++)if(a[i].start<a[i-1].end){const e=emp(st,a[i].emp);out.push({sev:'bad',day:a[i].day,sid:a[i].id,msg:`${e?e.name:'Someone'} has overlapping shifts`})}}
+ for(let d=0;d<7;d++){const wd=wdOf(d);
+  const h=washOn(st)&&hoursFor(st,wd,false);
+  if(h){const cv=coverage(st,wk,d,washSet(st)),low=[],nom=[],co=+st.closeOut||0;
+   for(let t=h.open;t<h.close+co;t+=5){const need=t<h.close?min:1;if(cv.count(t)<need)low.push(t);if(st.needMgr&&cv.mgr(t)<1)nom.push(t)}
+   for(const r of ranges(low))out.push({sev:'bad',day:d,msg:r.s>=h.close?`${tm(r.s)}–${tm(r.e)}: no one on site for close-out`:`${tm(r.s)}–${tm(r.e)}: fewer than ${min} on site`});
+   for(const r of ranges(nom))out.push({sev:'warn',day:d,msg:`${tm(r.s)}–${tm(r.e)}: no GM, salary or site leader on site`});
+   for(const k of ['FSV','DET']){if(!depOn(st).includes(k))continue;const dm=deptMin(st,k);if(!dm)continue;const dc=coverage(st,wk,d,[k]),lo2=[];for(let t=h.open;t<h.close;t+=5)if(dc.count(t)<dm)lo2.push(t);for(const r of ranges(lo2))out.push({sev:'bad',day:d,dept:k,msg:`${DN[k]}: fewer than ${dm} working ${tm(r.s)}–${tm(r.e)}`})}}
+  const lh=lubeOn(st)&&hoursFor(st,wd,true);
+  if(lh){const lc=coverage(st,wk,d,['LUBE']),lm=+LC(st).min||0,lo3=[],nm3=[];for(let t=lh.open;t<lh.close;t+=5){if(lc.count(t)<lm)lo3.push(t);if(LC(st).needMgr&&lc.mgr(t)<1)nm3.push(t)}
+   for(const r of ranges(lo3))out.push({sev:'bad',day:d,dept:'LUBE',msg:`Lube: fewer than ${lm} working ${tm(r.s)}–${tm(r.e)}`});
+   for(const r of ranges(nm3))out.push({sev:'warn',day:d,dept:'LUBE',msg:`Lube: ${tm(r.s)}–${tm(r.e)}: no lube manager or service writer on`})}}
+ const P=pp(st,wk),bud=(lbl,a,b,dept)=>{if(!b)return;if(a>b)out.push({sev:'bad',day:null,dept,msg:`${lbl} is at ${hrs(a)} hrs, ${hrs(a-b)} over the ${b} hr max`});else if(a>=b-NEAR)out.push({sev:'warn',day:null,dept,msg:`Caution: ${lbl.toLowerCase()} is at ${hrs(a)} hrs, within ${hrs(b-a)} of the ${b} hr max`})};
+ if(washOn(st)&&lubeOn(st)){bud('Car wash pay period',P.wash,ppB(st)+ppX(st));bud('Lube pay period',P.lube,lubeB(st),'LUBE')}else bud('Pay period',P.all,P.budget);
+ return out}
+const issueList=l=>l.length?`<ul class="issues">${l.map(i=>`<li class="${i.sev}"><b>${i.sev==='bad'?'Fix':'Check'}</b><span>${esc(i.msg)}</span></li>`).join('')}</ul>`:'';
+
+/* ---------- data ---------- */
+const queues={};
+function save(path,body){const q=(queues[path]||Promise.resolve()).then(()=>S.db.doc(path).set(body)).catch(e=>{if(e&&e.code==='invalid_argument'){S.canWrite=false;toast('You can view this schedule but not change it')}else toast("Couldn't save. Check your connection");render()});queues[path]=q;return q}
+function saveStore(st){S.stores[st.id]=st;render();const{id,...b}=st;return save('stores/'+id,b)}
+function saveWeek(wk){wk.updated=Date.now();if(wk.status==='none')wk.status='draft';S.weeks[S.storeId]=wk;render();return save('weeks/'+S.storeId+'_'+S.weekKey,{store:S.storeId,week:S.weekKey,shifts:wk.shifts,status:wk.status,updated:wk.updated})}
+function subWeek(){if(S.unsubWeek)S.unsubWeek();S.weeks={};S.pw={};const ck=S.weekKey,pk=partnerKey();
+ S.unsubWeek=S.db.collection('weeks').where('week','in',[ck,pk]).onSnapshot(snap=>{const w={},o={};for(const d of snap.docs){const x=d.data();if(x&&x.store)(x.week===ck?w:o)[x.store]={shifts:Array.isArray(x.shifts)?clone(x.shifts):[],status:x.status||'draft',updated:x.updated}}S.weeks=w;S.pw=o;render()},()=>toast('Lost connection to schedules'))}
+function pickStore(){if(store())return;const v=Object.values(S.stores).sort((a,b)=>a.name.localeCompare(b.name));let last=null;try{last=localStorage.getItem('sched.store')}catch(e){}S.storeId=(v.find(x=>x.id===last)||v[0]||{}).id||null}
+/* ---------- Supabase connection (same db API the app already uses) ---------- */
+let SB=null,ME=null;
+function sbErr(e){const x=new Error(e&&e.message||'error');x.code=(e&&(e.code==='42501'||/row-level security/i.test(e.message||'')))?'invalid_argument':'unavailable';return x}
+function snapOf(rows){return{docs:rows.map(r=>({id:r.path.split('/').slice(1).join('/'),data:()=>r.data}))}}
+function mkDb(){
+ const live=[];let ch=null;
+ function listen(){if(ch)return;ch=SB.channel('docs').on('postgres_changes',{event:'*',schema:'public',table:'docs'},()=>{clearTimeout(listen.t);listen.t=setTimeout(()=>live.forEach(f=>f()),250)}).subscribe()}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)live.forEach(f=>f())});
+ const doc=path=>({
+  async get(){const{data,error}=await SB.from('docs').select('path,data').eq('path',path).maybeSingle();if(error)throw sbErr(error);return{exists:!!data,data:()=>data&&data.data}},
+  async set(body){const{error}=await SB.from('docs').upsert({path,data:body});if(error)throw sbErr(error)},
+  async update(p){const cur=await doc(path).get();await doc(path).set({...(cur.exists?cur.data():{}),...p})},
+  async delete(){const{error}=await SB.from('docs').delete().eq('path',path);if(error)throw sbErr(error)}});
+ const collection=(c,filt)=>({
+  where(f,op,v){return collection(c,{f,v})},
+  onSnapshot(ok,bad){let dead=false;const run=async()=>{if(dead)return;let q=SB.from('docs').select('path,data').eq('coll',c);if(filt)q=q.in('data->>'+filt.f,filt.v);const{data,error}=await q;if(dead)return;if(error){bad&&bad(sbErr(error));return}ok(snapOf(data||[]))};
+   live.push(run);listen();run();return()=>{dead=true;const i=live.indexOf(run);if(i>=0)live.splice(i,1)}}});
+ return{doc,collection}}
+async function boot(){
+ if(!window.supabase||/^PASTE/.test(SUPABASE_URL)){S.status='nosetup';render();return}
+ SB=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+ SB.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){S.status='newpass';render()}else if(ev==='SIGNED_OUT'){location.reload()}});
+ const{data:{session}}=await SB.auth.getSession();
+ if(!session){S.status='signin';render();return}
+ if(S.status==='newpass')return;
+ await start(session.user)}
+async function start(user){
+ ME=(user.email||'').toLowerCase();S.status='loading';render();
+ const{data:mem}=await SB.from('members').select('store,role').eq('email',ME);
+ S.owner=!!(mem||[]).find(m=>m.role==='admin');S.myStores=(mem||[]).map(m=>m.store);S.canWrite=true;
+ if(!S.owner&&!S.myStores.length){S.status='noaccess';render();return}
+ const db=mkDb();S.db=db;
+ const timer=setTimeout(()=>{if(S.status==='loading'){S.status='slow';render()}},10000);
+ try{const cfg=await db.doc('app/config').get();const c0=cfg.exists?cfg.data():{};if(Number.isInteger(c0.weekStartDay))S.weekStartDay=c0.weekStartDay;if(/^\d{4}-\d\d-\d\d$/.test(c0.payAnchor||''))S.payAnchor=c0.payAnchor}catch(e){}
+ S.weekKey=keyOf(weekStartFor(new Date()));
+ db.collection('stores').onSnapshot(snap=>{clearTimeout(timer);const st={};for(const d of snap.docs)st[d.id]={id:d.id,...clone(d.data())};S.stores=st;S.single=!S.owner&&Object.keys(st).length===1;pickStore();S.status='ready';render();if(S.owner)loadMembers()},()=>{clearTimeout(timer);S.status='slow';render()});
+ subWeek()}
+async function loadMembers(){const{data}=await SB.from('members').select('email,store,role').order('email');S.members=data||[];if(S.tab==='team')render()}
+function authView(){const t=S.status;
+ if(t==='nosetup')return '<div class="empty"><h3>Almost ready</h3><p>This scheduler isn\'t connected to its database yet. Paste the Supabase project URL and key at the top of the file.</p></div>';
+ if(t==='noaccess')return `<div class="empty"><h3>No store yet</h3><p>You're signed in as <b>${esc(ME)}</b>, but you haven't been added to a store. Ask your regional manager to add this email.</p><button class="btn" data-act="signOut">Sign out</button></div>`;
+ if(t==='newpass')return `<div class="box auth"><h3>Set a new password</h3><label class="lbl">New password<input id="a-pw" type="password" autocomplete="new-password"></label><div class="row"><button class="btn pri" data-act="setPw">Save password</button></div><p class="note" id="a-msg"></p></div>`;
+ return `<div class="box auth"><h3>Sign in</h3><p class="note">Use your work email. First time here? Enter your email, pick a password, and tap <b>Create account</b>.</p>
+ <label class="lbl">Email<input id="a-em" type="email" autocomplete="email" inputmode="email"></label>
+ <label class="lbl">Password<input id="a-pw" type="password" autocomplete="current-password"></label>
+ <div class="row"><button class="btn pri" data-act="signIn">Sign in</button><button class="btn" data-act="signUp">Create account</button><span class="sp"></span><button class="btn" data-act="forgot">Forgot password</button></div><p class="note" id="a-msg"></p></div>`}
+async function authAct(k){const msg=t=>{const m=$('a-msg');if(m)m.textContent=t};const em=($('a-em')&&$('a-em').value.trim().toLowerCase())||'',pw=($('a-pw')&&$('a-pw').value)||'';
+ try{
+ if(k==='signOut'){await SB.auth.signOut();return}
+ if(k==='setPw'){if(pw.length<8)return msg('Use at least 8 characters.');const{data,error}=await SB.auth.updateUser({password:pw});if(error)return msg(error.message);history.replaceState(null,'',location.pathname);return start(data.user)}
+ if(!/^\S+@\S+\.\S+$/.test(em))return msg('Enter your email.');
+ if(k==='forgot'){const{error}=await SB.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});return msg(error?error.message:'Check your email for a reset link.')}
+ if(pw.length<8)return msg('Passwords need at least 8 characters.');
+ msg('One moment…');
+ const r=k==='signUp'?await SB.auth.signUp({email:em,password:pw}):await SB.auth.signInWithPassword({email:em,password:pw});
+ if(r.error)return msg(r.error.message==='Invalid login credentials'?'Wrong email or password.':r.error.message);
+ if(!r.data.session)return msg('Check your email to confirm your account, then sign in.');
+ start(r.data.user)}catch(e){msg("Couldn't reach the server. Check your connection.")}}
+
+/* ---------- render ---------- */
+function render(){renderTop();renderMain();renderSheet()}
+const statusChip=wk=>wk.status==='posted'?'<span class="chip c-ok">Posted</span>':wk.status==='draft'?'<span class="chip c-mute">Draft</span>':'<span class="chip c-mute">Not started</span>';
+function renderTop(){const top=$('top');if(S.status!=='ready'||!store()){top.innerHTML=`<div class="row" style="padding-bottom:10px"><h3>Store scheduler</h3><span class="sp"></span>${ME?'<button class="btn" data-act="signOut">Sign out</button>':''}</div>`;return}
+ const st=store(),wk=week(),P=pp(st),start=fromKey(S.weekKey),iss=issues(st,wk),nb=iss.filter(i=>i.sev==='bad').length,nw=iss.length-nb;
+ const pct=P.budget?Math.min(100,P.all/P.budget*100):0;
+ const opts=Object.values(S.stores).sort((a,b)=>a.name.localeCompare(b.name)).map(s=>`<option value="${esc(s.id)}"${s.id===S.storeId?' selected':''}>${esc(s.name)}</option>`).join('');
+ top.innerHTML=`<div class="row">${S.single?`<h3 class="store" style="margin:0">${esc(st.name)}</h3>`:`<select class="store" id="storeSel" aria-label="Store">${opts}</select>`}<span class="sp"></span>
+ <div class="wk"><button class="ib" data-act="wk" data-n="-1" aria-label="Previous week">‹</button><span class="wkl">${md(start)} – ${md(addDays(start,6))}</span><button class="ib" data-act="wk" data-n="1" aria-label="Next week">›</button></div></div>
+ <div class="meter"><div class="mbar${P.budget&&P.all>P.budget?' over':P.budget&&P.all>=P.budget-NEAR?' near':''}"><i style="width:${pct}%"></i></div>
+ <div class="mt"><span><b>${hrs(P.all)}</b> of ${P.budget||'—'} hrs · pay period wk ${P.i+1}/2</span><span>${nb?`<span class="chip c-bad">${nb} to fix</span> `:''}${nw?`<span class="chip c-warn">${nw} to check</span> `:''}${statusChip(wk)}</span></div></div>
+ <nav class="tabs">${[['day','Day'],['week','Week'],['team','Team']].map(([k,n])=>`<button class="tab${S.tab===k?' on':''}" data-act="tab" data-k="${k}">${n}</button>`).join('')}</nav>`}
+function accessBox(st){if(!S.owner)return '';const here=(S.members||[]).filter(m=>m.store===st.id),adm=(S.members||[]).filter(m=>m.role==='admin');
+ return `<div class="box"><h3>Who can open ${esc(st.name)}</h3><p class="note">Add a manager's work email. They sign in with that email and only see this store. Remove them and they lose access right away.</p>
+ ${here.map(m=>`<div class="mem"><span class="sp">${esc(m.email)}</span><button class="btn" data-act="memDel" data-em="${esc(m.email)}" aria-label="Remove ${esc(m.email)}">Remove</button></div>`).join('')||'<p class="note">No managers added yet.</p>'}
+ <div class="row" style="margin-top:10px"><input id="mem-em" type="email" inputmode="email" placeholder="name@company.com" style="flex:1;min-width:200px"><button class="btn pri" data-act="memAdd">Add manager</button></div>
+ <p class="note" style="margin-top:10px">Regional managers (see every store): ${adm.map(m=>esc(m.email)).join(', ')||'—'}</p></div>`}
+function renderMain(){const m=$('main');
+ if(['nosetup','signin','noaccess','newpass'].includes(S.status)){m.innerHTML=authView();return}
+ if(S.status==='loading'){m.innerHTML='<div class="empty">Loading schedules…</div>';return}
+ if(!store()){m.innerHTML=S.status==='slow'?`<div class="empty">Can't reach the schedules right now. They'll show up once the connection is back.</div>`:`<div class="empty"><h3>${S.single?'Set up this store':'No stores yet'}</h3><p>${S.single?'This scheduler is blank. Set it up once, then add your team on the Team tab.':'Add your first store to start.'}</p>${S.owner?`<label class="lbl" style="max-width:320px;margin:0 auto 10px;text-align:left">Store name<input id="new-name" placeholder="e.g. Middletown"></label><button class="btn pri" data-act="newStore">${S.single?'Set up store':'Add a store'}</button>`:''}</div>`;return}
+ const ro=S.canWrite?'':'<div class="banner">View only. Ask the owner for edit access to make changes.</div>';
+ m.innerHTML=ro+({day:dayView,week:weekView,team:teamView}[S.tab]||dayView)()+(S.canWrite&&S.tab==='day'?'<button class="btn pri fab" data-act="addShift">+ Add shift</button>':'')}
+
+function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issues(st,wk),t=totals(st,wk),ord=ordFn(st);
+ const sidDay=Object.fromEntries(wk.shifts.map(s=>[s.id,s.day]));
+ const days=Array.from({length:7},(_,i)=>{const di=iss.filter(x=>x.day===i||(x.sid&&sidDay[x.sid]===i));const dot=di.some(x=>x.sev==='bad')?'<em></em>':di.length?'<em class="w"></em>':'';
+  return `<button class="day${i===S.day?' on':''}" data-act="day" data-i="${i}">${dot}<b>${WD[wdOf(i)]}</b><span>${md(addDays(start,i))}</span><span>${hrs(t.byDay[i])}h</span></button>`}).join('');
+ if(S.dept&&!depOn(st).includes(S.dept))S.dept='';const dk=S.dept,lv=dk==='LUBE'||(!dk&&!washOn(st)),sh=wk.shifts.filter(s=>s.day===S.day),h=hoursFor(st,wdOf(S.day),lv),min=lv?+LC(st).min||0:dk?deptMin(st,dk):+st.minStaff||0,co=lv?0:+st.closeOut||0,needM=lv?LC(st).needMgr:st.needMgr,cset=dk?[dk]:washOn(st)?washSet(st):['LUBE'];
+ const dsel=multi(st)?`<div class="pal"><span class="note">Show:</span>${[['','Everyone'],...depOn(st).map(k=>[k,DN[k]])].map(([k,n])=>`<button class="pc${dk===k?' on':''}" data-act="dept" data-k="${k}">${n}</button>`).join('')}</div>`:'';
+ const undo=S.undo.length&&S.undo[S.undo.length-1].k===S.storeId+S.weekKey;
+ const pal=S.canWrite?`<div class="pal"><span class="note">Drag to paint:</span>${[['','Off'],...rolesFor(st,dk).map(r=>[r.k,r.k]),['BRK','Break'],['ERASE','Erase']].map(([k,n])=>`<button class="pc${S.brush===k?' on':''}" data-act="brush" data-k="${k}"${k&&k!=='ERASE'?` style="--c:${RC[k]}"`:''}>${n}</button>`).join('')}${undo?'<button class="pc" data-act="undo">↶ Undo</button>':''}</div>
+ <p class="note" style="margin:0 0 8px">${S.brush?`Drag across anyone's row to ${S.brush==='ERASE'?'erase that time':S.brush==='BRK'?'put a break inside their shift':'paint '+S.brush}. Tap Off when done.`:'Pick a role to paint shifts in. On a computer you can also drag the ends of a bar, slide a break, or drag a bar to move it. Tap a bar to type exact times.'}</p>`:'';
+ const head=`<div class="days">${days}</div><div class="row" style="margin-bottom:8px"><h2>${WDL[wdOf(S.day)]}</h2><span class="note">${h?`Open ${tm(h.open)}–${tm(h.close)}${co?` · close-out till ${tm(h.close+co)}`:''}`:'Closed'}${min?` · need ${min} ${lv||(dk&&dk!=='EXP')?'in '+(dk?DN[dk]:'Lube'):'on site'}`:''}</span><span class="sp"></span>${sh.length&&wk.status==='posted'?`<button class="btn" data-act="print" data-k="day" data-d="${dk}">Print ${dk?DN[dk]+' ':''}day</button>`:''}</div>`+dsel+pal;
+ if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button></div>':''}`;
+ const lo=Math.min(h?h.open-60:420,...sh.map(s=>s.start)),hi=Math.max(h?h.close+co+30:1260,...sh.map(s=>s.end));
+ const A=Math.floor(lo/60)*60,B=Math.ceil(hi/60)*60,PX=Math.max(innerWidth<600?44:56,Math.floor((Math.min(innerWidth,1240)-2*Math.max(innerWidth*.04,12)-134)/((B-A)/60))),W=(B-A)/60*PX,x=m=>(m-A)/60*PX;
+ S.tl={A,B,PX};
+ let ticks='',grid='';for(let m=A;m<=B;m+=60){ticks+=`<div class="tick" style="left:${x(m)}px"><span>${tm(m)}</span></div>`;grid+=`<div class="tick" style="left:${x(m)}px"></div>`}
+ const band=h?`<div class="open" style="left:${x(h.open)}px;width:${x(h.close+co)-x(h.open)}px"></div>`:'';
+ const flagged=new Set(iss.filter(i=>i.sid&&i.sev==='bad').map(i=>i.sid));
+ const shown=sh.filter(s=>inDept(st,s,dk)),people=S.brush?team(st).filter(e=>!dk||homeDept(e)===dk||shown.some(s=>s.emp===e.id)):[...new Set(shown.map(s=>s.emp))].sort((a,b)=>ord(a)-ord(b)).map(id=>emp(st,id)||{id,name:'Removed'});
+ const bar=s=>{const parts=pieces(s).map(g=>{const w=(g.e-g.s)/60*PX;return g.k==='GAP'?`<i class="gap" style="width:${w}px"></i>`:`<i class="${g.k==='BRK'?'br':''}" data-k="${g.k}" data-s="${g.s}" data-e="${g.e}" style="width:${w}px;${g.k==='BRK'?'':'background:'+(RC[g.k]||'#555')}" title="${g.k==='BRK'?'Break':g.k} ${tm(g.s)}–${tm(g.e)}">${w>=34?(g.k==='BRK'?'':g.k):''}</i>`}).join('');
+  return `<button class="bar${flagged.has(s.id)?' flag':''}" data-act="editShift" data-id="${s.id}" style="left:${x(s.start)}px;width:${x(s.end)-x(s.start)}px" aria-label="${tm(s.start)} to ${tm(s.end)}">${parts}${S.canWrite?'<span class="hl"></span><span class="hr"></span>':''}</button>`};
+ const rows=people.map(e=>`<div class="tlr"><div class="nm" title="${esc(e.name)}">${esc(e.name)}</div><div class="lane${S.brush?' paint':''}" data-emp="${esc(e.id)}" style="width:${W}px">${band}${grid}${sh.filter(s=>s.emp===e.id).map(bar).join('')}</div></div>`).join('');
+ const cv=coverage(st,wk,S.day,cset);let cells='';
+ for(let m=A;m<B;m+=30){const sub=[0,5,10,15,20,25].map(k=>m+k),n=Math.min(...sub.map(cv.count)),inOpen=h&&m>=h.open&&m<h.close+co;
+  const cls=inOpen?(n<(m<h.close?min:1)?'low':'ok')+(needM&&Math.min(...sub.map(cv.mgr))<1?' nm2':''):'';if(n||inOpen)cells+=`<div class="cov ${cls}" style="left:${x(m)+1}px;width:${PX/2-2}px">${n}</div>`}
+ return head+`<div class="tl${people.length>15?' dense':''}"><div style="width:${W+112}px"><div class="tlr ax"><div class="nm" style="border:0"></div><div class="lane" style="width:${W}px">${ticks}</div></div>${rows}
+ <div class="tlr" style="background:var(--soft)"><div class="nm" style="background:var(--soft)"># ${deptLabel(st,dk)}</div><div class="lane" style="width:${W}px">${cells}</div></div></div></div>
+ <div class="legend">${rolesFor(st,dk).map(r=>`<span><i style="background:${r.c}"></i>${r.k} ${r.n}</span>`).join('')}<span><i style="background:#8a8a8a"></i>Break</span></div>${issueList(iss.filter(i=>(i.day===S.day||(i.sid&&sidDay[i.sid]===S.day&&i.day==null))&&(!dk||i.dept===dk||(i.sid&&inDept(st,wk.shifts.find(x=>x.id===i.sid)||{segs:[]},dk))||(dk==='EXP'&&!i.dept&&!i.sid))))}`}
+
+/* ---------- drag editing on the day timeline ---------- */
+const snap=m=>Math.round(m/15)*15;
+function empMap(wk,id,day){const m=new Map();for(const s of wk.shifts)if(s.emp===id&&s.day===day)for(const p of partsOf(s))for(let t=p.s;t<p.e;t+=5)m.set(t,p.r);return m}
+function writeMap(wk,id,day,m){const old=wk.shifts.filter(s=>s.emp===id&&s.day===day);wk.shifts=wk.shifts.filter(s=>!(s.emp===id&&s.day===day));
+ const ts=[...m.keys()].sort((a,b)=>a-b);while(ts.length&&m.get(ts[0])==='BRK')ts.shift();while(ts.length&&m.get(ts[ts.length-1])==='BRK')ts.pop();if(!ts.length)return;
+ const segs=[];for(const t of ts){const r=m.get(t),l=segs[segs.length-1];if(l&&l.r===r&&l.e===t)l.e=t+5;else segs.push({s:t,e:t+5,r})}
+ wk.shifts.push({id:(old[0]||{}).id||uid(),emp:id,day,start:segs[0].s,end:segs[segs.length-1].e,segs})}
+function change(fn){const cur=week(),wk=clone(cur);S.undo.push({k:S.storeId+S.weekKey,shifts:clone(cur.shifts)});if(S.undo.length>30)S.undo.shift();fn(wk);saveWeek(wk)}
+let D=null;
+document.addEventListener('pointerdown',ev=>{if(!S.canWrite||S.tab!=='day'||S.sheet||ev.button>0)return;const lane=ev.target.closest('.lane[data-emp]');if(!lane)return;
+ const mouse=ev.pointerType==='mouse';if(!S.brush&&!mouse)return;const b=ev.target.closest('.bar'),pc=ev.target.closest('i[data-k]');
+ let mode;if(S.brush)mode='paint';else if(!b)return;else if(ev.target.classList.contains('hl'))mode='rl';else if(ev.target.classList.contains('hr'))mode='rr';else if(pc&&pc.dataset.k==='BRK')mode='brk';else mode='move';
+ const r=lane.getBoundingClientRect(),toMin=cx=>S.tl.A+(cx-r.left)/S.tl.PX*60;
+ const g=document.createElement('div');g.className='ghost';g.style.display='none';lane.appendChild(g);
+ D={mode,lane,g,emp:lane.dataset.emp,sid:b&&b.dataset.id,x0:ev.clientX,m0:toMin(ev.clientX),toMin,moved:false,pc:pc?{s:+pc.dataset.s,e:+pc.dataset.e}:null};
+ try{lane.setPointerCapture(ev.pointerId)}catch(e){}ev.preventDefault()});
+function dragRange(m,dd=D){const sh=dd.sid&&week().shifts.find(s=>s.id===dd.sid),dl=snap(m-dd.m0);
+ if(dd.mode==='paint'){let a=snap(Math.min(dd.m0,m)),b=snap(Math.max(dd.m0,m));if(b<=a)b=a+15;return{a,b}}
+ if(!sh)return null;if(dd.mode==='rr')return{a:sh.start,b:Math.max(sh.start+15,Math.min(1440,sh.end+dl))};
+ if(dd.mode==='rl')return{a:Math.min(sh.end-15,Math.max(0,sh.start+dl)),b:sh.end};
+ if(dd.mode==='move'){const d=Math.max(-sh.start,Math.min(1440-sh.end,dl));return{a:sh.start+d,b:sh.end+d,d}}
+ if(dd.mode==='brk'){const d=Math.max(sh.start-dd.pc.s,Math.min(sh.end-dd.pc.e,dl));return{a:dd.pc.s+d,b:dd.pc.e+d,d}}}
+document.addEventListener('pointermove',ev=>{if(!D)return;if(Math.abs(ev.clientX-D.x0)>3)D.moved=true;if(!D.moved)return;const R=dragRange(D.toMin(ev.clientX));if(!R)return;
+ const x=m=>(m-S.tl.A)/60*S.tl.PX;Object.assign(D.g.style,{display:'block',left:x(R.a)+'px',width:(x(R.b)-x(R.a))+'px',background:D.mode==='paint'?(D.brush==='ERASE'||S.brush==='ERASE'?'var(--bad)':RC[S.brush]||'#888'):D.mode==='brk'?'#8a8a8a':'var(--go)'});
+ D.g.textContent=`${tm(R.a)}–${tm(R.b)}`});
+function endDrag(ev,cancel){if(!D)return;const d=D;D=null;d.g.remove();if(cancel)return;
+ if(!d.moved){if(d.sid&&!S.brush){S.skipClick=true;const s=week().shifts.find(x=>x.id===d.sid);if(s){S.sheet={type:'shift',isNew:false,bad:new Map(),d:{id:s.id,emp:s.emp,day:s.day,segs:clone(partsOf(s))}};renderSheet()}}return}
+ S.skipClick=true;const R=dragRange(d.toMin(ev.clientX),d);if(!R)return;const day=S.day;
+ change(wk=>{const sh=wk.shifts.find(s=>s.id===d.sid);
+  if(d.mode==='paint'){const m=empMap(wk,d.emp,day);for(let t=R.a;t<R.b;t+=5){if(S.brush==='ERASE')m.delete(t);else if(S.brush==='BRK'){if(m.has(t))m.set(t,'BRK')}else m.set(t,S.brush)}writeMap(wk,d.emp,day,m);return}
+  if(!sh)return;const parts=partsOf(sh),work=parts.filter(p=>p.r!=='BRK');
+  if(d.mode==='move'){sh.segs=parts.map(p=>({s:p.s+R.d,e:p.e+R.d,r:p.r}));sh.start+=R.d;sh.end+=R.d;return}
+  const m=empMap(wk,d.emp,day);
+  if(d.mode==='rr'){if(R.b>sh.end){const r=work.length?work[work.length-1].r:'CSA';for(let t=sh.end;t<R.b;t+=5)if(!m.has(t))m.set(t,r)}else for(let t=R.b;t<sh.end;t+=5)m.delete(t)}
+  if(d.mode==='rl'){if(R.a<sh.start){const r=work.length?work[0].r:'CSA';for(let t=R.a;t<sh.start;t+=5)if(!m.has(t))m.set(t,r)}else for(let t=sh.start;t<R.a;t+=5)m.delete(t)}
+  if(d.mode==='brk'){const fill=m.get(d.pc.s-5)&&m.get(d.pc.s-5)!=='BRK'?m.get(d.pc.s-5):m.get(d.pc.e)||'CSA';for(let t=d.pc.s;t<d.pc.e;t+=5)m.set(t,fill);for(let t=R.a;t<R.b;t+=5)if(m.has(t))m.set(t,'BRK')}
+  writeMap(wk,d.emp,day,m)})}
+document.addEventListener('pointerup',ev=>endDrag(ev,false));
+document.addEventListener('pointercancel',ev=>endDrag(ev,true));
+
+function weekView(){const st=store(),wk=week(),start=fromKey(S.weekKey),t=totals(st,wk),P=pp(st),iss=issues(st,wk),ot=otHrs(st,wk);
+ const bad=new Set(iss.filter(i=>i.sid).map(i=>i.sid));
+ const pass=!P.budget?'<span class="chip c-mute">No budget set</span>':P.all>P.budget?'<span class="chip c-bad">Over max</span>':P.all>=P.budget-NEAR?'<span class="chip c-warn">Near max</span>':'<span class="chip c-ok">Under max</span>';
+ const ps=addDays(start,P.i?-7:0),wl=n=>`${P.i===n-1?'● ':''}Wk ${n}<br><small class="note">${md(addDays(ps,(n-1)*7))}</small>`;
+ const head=`<tr><th>Employee</th>${Array.from({length:7},(_,i)=>`<th>${WD[wdOf(i)]} ${md(addDays(start,i))}</th>`).join('')}<th class="n">Hrs</th><th class="n">Max</th></tr>`;
+ const body=team(st).map(e=>{const h=empWeekHrs(wk,e.id);const cells=Array.from({length:7},(_,i)=>{const ss=wk.shifts.filter(s=>s.emp===e.id&&s.day===i).sort((a,b)=>a.start-b.start);
+   if(!ss.length)return `<td>${(e.off||[]).includes(wdOf(i))?'<span class="cell"><small>Off</small></span>':''}</td>`;
+   return `<td>${ss.map(s=>`<span class="cell${bad.has(s.id)?' x':''}">${tm(s.start)}–${tm(s.end)} <small>${rolesOf(s).join('/')}</small></span>`).join('')}</td>`}).join('');
+  const over=e.max&&h>e.max,o=e.pay!=='Salary'&&h>OT;
+  return `<tr><td class="who">${esc(e.name)}</td>${cells}<td class="n${over?' over':o?' ot':''}">${hrs(h)}${o?' <small>OT</small>':''}</td><td class="n">${e.max||''}</td></tr>`}).join('');
+ const foot=`<tr><th>Total</th>${t.byDay.map(v=>`<th>${hrs(v)}</th>`).join('')}<th class="n">${hrs(t.all)}</th><th></th></tr>`;
+ const posted=wk.status==='posted';
+ return `<div class="kv"><div><span>This week</span><b>${hrs(t.all)}</b></div><div><span>Overtime this week</span><b${ot?' class="ot"':''}>${hrs(ot)}</b></div><div><span>Pay period so far</span><b>${hrs(P.all)}</b></div><div><span>${P.all>P.budget?'Over by':'Left in pay period'}</span><b>${P.budget?hrs(Math.abs(P.budget-P.all)):'—'}</b></div></div>
+ <div class="box scroll" style="padding:0"><table class="wt"><thead><tr><th>${pass}</th><th class="n">${wl(1)}</th><th class="n">${wl(2)}</th><th class="n">Total</th><th class="n">Target</th></tr></thead><tbody>
+ ${multi(st)?(()=>{const wd=depOn(st).filter(k=>WASH.includes(k)),wb=ppB(st)+ppX(st),row=(n,a1,a2,b)=>`<tr><td>${n}</td><td class="n">${hrs(a1)}</td><td class="n">${hrs(a2)}</td><td class="n${b&&a1+a2>b?' over':''}">${hrs(a1+a2)}</td><td class="n">${b||'—'}</td></tr>`;
+  return wd.map(k=>row(DN[k],P.w1.dep[k],P.w2.dep[k],wd.length===1?wb:0)).join('')+(wd.length>1?row('<b>Car wash</b> (incl. salary)',wd.reduce((n,k)=>n+P.w1.dep[k],0),wd.reduce((n,k)=>n+P.w2.dep[k],0),wb):'')+(lubeOn(st)?row('<b>Lube</b>',P.w1.dep.LUBE,P.w2.dep.LUBE,lubeB(st)):'')})():''}
+ <tr><td>Hourly</td><td class="n">${hrs(P.w1.hourly)}</td><td class="n">${hrs(P.w2.hourly)}</td><td class="n">${hrs(P.hourly)}</td><td class="n">${P.budget?hrs(P.budget-P.sal):'—'}</td></tr>
+ <tr><td><b>Total</b></td><td class="n">${hrs(P.w1.all)}</td><td class="n">${hrs(P.w2.all)}</td><td class="n${P.budget&&P.all>P.budget?' over':''}">${hrs(P.all)}</td><td class="n">${P.budget||'—'}</td></tr>
+ ${ppX(st)?`<tr><td>+ FS, detail, oil</td><td class="n">${hrs(P.w1.all)}</td><td class="n">${hrs(P.w2.all)}</td><td class="n${P.all>P.budget?' over':''}">${hrs(P.all)}</td><td class="n">${P.budget}</td></tr>`:''}
+ </tbody></table></div><p class="note">● is the week you're on. Total includes salary. The budget is the max for both weeks together. The bar turns orange within 20 hours of it and red past it.</p>
+ ${issueList(iss.filter(i=>i.day==null))}
+ <div class="box scroll" style="padding:0"><table class="wt"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
+ <div class="row" style="margin-top:14px">${S.canWrite?(posted?'<button class="btn" data-act="status" data-s="draft">Back to draft</button>':`<button class="btn go" data-act="status" data-s="posted"${wk.shifts.length?'':' disabled'}>Post schedule</button>`):''}
+ ${posted?`${multi(st)?`<select id="pdept" aria-label="Department to print"><option value="">All departments</option>${depOn(st).map(k=>`<option value="${k}"${S.pdept===k?' selected':''}>${DN[k]}</option>`).join('')}</select>`:''}<button class="btn pri" data-act="print" data-k="week">Print week</button><button class="btn" data-act="print" data-k="days">Print hourly (all days)</button>`:''}${S.canWrite&&!wk.shifts.length?'<button class="btn" data-act="copyLast">Copy last week</button>':''}</div>
+ <p class="note">${posted?'':'<b>Printing unlocks once the schedule is posted.</b> '}Prints show names, times and roles only. Hours, budget and flags stay on this screen.${multi(st)?' Pick a department to print just that crew\'s schedule.':''}</p>`}
+
+function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
+ const hrsRows=[0,1,2,3,4,5,6].map(i=>{const wd=wdOf(i),h=(st.hours||[])[wd]||{};return `<div class="row"><b style="width:44px">${WD[wd]}</b><span class="sp">${timeSel('h-o-'+wd,h.open)}</span><span class="sp">${timeSel('h-c-'+wd,h.close)}</span></div>`}).join('');
+ return `<h2>Team</h2><p class="note">Name, main job, max hours and availability. Sorted by main job, the same order as the schedule.</p>
+ <div class="list">${team(st).map((e,i,a)=>`${multi(st)&&(i===0||homeDept(a[i-1])!==homeDept(e))?`<h3 style="margin:10px 0 2px">${DN[homeDept(e)]}</h3>`:''}<button class="emp" data-act="editEmp" data-id="${e.id}"><span class="chip c-mute job">${mainJob(e)==='GMD'?'GM':mainJob(e)}</span><div class="sp"><b>${esc(e.name)}</b><div class="r">${e.pay==='Salary'?'Salary':esc((e.roles||[]).join(', ')||'No roles set')}${(e.off||[]).length?' · off '+e.off.map(d=>WD[d]).join(', '):''}${e.notes?' · '+esc(e.notes):''}</div></div><span class="num">${e.max||'—'}<small class="note"> max</small></span></button>`).join('')||'<div class="empty">No one on the roster yet.</div>'}</div>
+ ${S.canWrite?'<div class="row" style="margin-top:10px"><button class="btn pri" data-act="editEmp" data-id="">+ Add employee</button></div>':''}
+ <div class="box"><h3>Store settings</h3><div style="display:grid;gap:12px;margin-top:10px">
+ <label class="lbl">Store name<input id="s-name" value="${esc(st.name)}"${dis}></label>
+ <div class="lbl">Departments<small>Check what this store runs. Express, Full service and Detail share one car wash budget. Lube is kept separate, with its own budget, hours and staffing. A lube-only site can turn Express off.</small></div>
+ <div class="picks">${DEPTS.map(d=>`<label class="pk${depOn(st).includes(d.k)?' on':''}" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="d-on-${d.k}"${depOn(st).includes(d.k)?' checked':''}${dis} style="height:16px;width:16px"> ${d.n}</label>`).join('')}</div>
+ ${washOn(st)?`<div class="box" style="margin:0"><h3>Car wash${multi(st)?` <small class="note">(${depOn(st).filter(k=>WASH.includes(k)).map(k=>DN[k]).join(', ')})</small>`:''}</h3><div style="display:grid;gap:12px;margin-top:10px">
+ <div class="grid2"><label class="lbl">Labor budget per pay period<input id="s-budget" type="number" inputmode="decimal" value="${esc(ppB(st)||'')}"${dis}><small>2 weeks, incl. salary${multi(st)&&depOn(st).filter(k=>WASH.includes(k)).length>1?', covers all car wash departments':''}</small></label>
+ <label class="lbl">Minimum on site<input id="s-min" type="number" inputmode="numeric" value="${esc(st.minStaff??2)}"${dis}><small>${depOn(st).includes('EXP')&&multi(st)?'Express crew, while open':'While open'}</small></label></div>
+ <label class="lbl"><span class="row"><input type="checkbox" id="s-mgr"${st.needMgr?' checked':''}${dis}> Need a GM or SL on site</span><small>Salary staff count</small></label>
+ ${['FSV','DET'].filter(k=>depOn(st).includes(k)).map(k=>`<label class="lbl">${DN[k]}: minimum working<input id="d-m-${k}" type="number" inputmode="numeric" value="${esc(((st.dept||{})[k]||{}).min||'')}"${dis}><small>Blank = no check</small></label>`).join('')}
+ <div class="lbl">Open hours<small>Staffing is checked between open and close. Leave blank if closed.</small></div>${hrsRows}
+ <label class="lbl">Close-out after closing<select id="s-co"${dis}>${[0,15,30,45,60].map(v=>`<option value="${v}"${(+st.closeOut||0)===v?' selected':''}>${v?v+' minutes':'None'}</option>`).join('')}</select><small>Someone (and a manager, if required) has to be on site until close-out ends</small></label></div></div>`:''}
+ ${lubeOn(st)?`<div class="box" style="margin:0"><h3>Lube</h3><div style="display:grid;gap:12px;margin-top:10px">
+ <div class="grid2"><label class="lbl">Lube budget per pay period<input id="l-budget" type="number" inputmode="decimal" value="${esc(lubeB(st)||'')}"${dis}><small>Separate from the car wash</small></label>
+ <label class="lbl">Minimum working<input id="l-min" type="number" inputmode="numeric" value="${esc(LC(st).min||'')}"${dis}><small>Blank = no check</small></label></div>
+ <label class="lbl"><span class="row"><input type="checkbox" id="l-mgr"${LC(st).needMgr?' checked':''}${dis}> Need a lube manager or service writer on</span><small>Salary staff working lube count</small></label>
+ <div class="lbl">Lube hours<small>Leave blank on days lube is closed.</small></div>
+ ${[0,1,2,3,4,5,6].map(i=>{const wd=wdOf(i),h=hoursFor(st,wd,true)||{};return `<div class="row"><b style="width:44px">${WD[wd]}</b><span class="sp">${timeSel('l-o-'+wd,h.open)}</span><span class="sp">${timeSel('l-c-'+wd,h.close)}</span></div>`}).join('')}
+ <p class="note" style="margin:0">Roles: ${ROLES.filter(r=>r.d==='LUBE').map(r=>r.k+' '+r.n).join(', ')}</p></div></div>`:''}
+ ${S.canWrite?`<div class="row"><button class="btn pri" data-act="saveStore">Save settings</button>${S.owner?'<span class="sp"></span><button class="btn" data-act="newStore">Add another store</button>':''}</div>`:''}</div></div>
+ ${accessBox(st)}<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>${S.owner?`<div class="box"><h3>Pay periods</h3><p class="note">Applies to every store.</p><div class="row"><span>The week of <b>${md(fromKey(S.weekKey))}</b> is</span><button class="pk${wkIdx()===0?' on':''}" data-act="anchor" data-n="0">Week 1</button><button class="pk${wkIdx()===1?' on':''}" data-act="anchor" data-n="1">Week 2</button></div></div>`:''}`}
+
+/* ---------- time inputs ---------- */
+function timeSel(id,val){let o='<option value="">—</option>';for(let m=300;m<=1440;m+=30)o+=`<option value="${m}"${val!=null&&+val===m?' selected':''}>${tm(m)}</option>`;return `<select id="${id}" aria-label="Time"${S.canWrite?'':' disabled'}>${o}</select>`}
+function parseT(txt,after){const t=String(txt||'').toLowerCase().trim();if(!t)return null;const ap=/p/.test(t)?'p':/a/.test(t)?'a':null,d=t.replace(/\D/g,'');
+ if(!d||d.length>4)return undefined;let h,m;if(d.length<=2){h=+d;m=0}else if(d.length===3){h=+d[0];m=+d.slice(1)}else{h=+d.slice(0,2);m=+d.slice(2)}
+ if(m>59||h>24)return undefined;let v;
+ if(h>=13)v=h*60+m;else if(ap)v=(h%12)*60+m+(ap==='p'?720:0);
+ else if(after!=null){const am=(h%12)*60+m;v=am>after?am:am+720}
+ else v=(h>=5&&h<=11?h:h===12?12:h+12)*60+m;
+ v=Math.round(v/5)*5;return v>=0&&v<=1440?v:undefined}
+function timeIn(id,val){const bad=S.sheet.bad&&S.sheet.bad.get(id);const has=val!=null;
+ return `<span class="tw"><input class="tin${bad?' badin':''}" id="${id}" inputmode="numeric" autocomplete="off" value="${has?tm(val):''}" placeholder="e.g. 855" aria-label="Time"><button class="ib ap" data-act="flip" data-id="${id}" tabindex="-1"${has?'':' disabled'} aria-label="Switch AM/PM">${has?(val%1440<720?'AM':'PM'):'—'}</button></span>`}
+
+/* ---------- shift sheet: the input screen ---------- */
+function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';return}
+ L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):empForm(sh)}</div></div>`}
+function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
+ const o=r=>{const ok=!e||e.pay==='Salary'||OPEN_ROLES.includes(r.k)||(e.roles||[]).includes(r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${r.k} · ${r.n}${ok?'':' (not certified)'}</option>`};
+ return groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
+function shiftForm(sh){const st=store(),wk=week(),d=sh.d,e=emp(st,d.emp),others=wk.shifts.filter(s=>s.id!==d.id);
+ const draft={...d,start:Math.min(...d.segs.map(p=>p.s)),end:Math.max(...d.segs.map(p=>p.e))};
+ const empOpts=team(st).map(x=>{const h=others.filter(s=>s.emp===x.id).reduce((a,s)=>a+shiftHrs(s),0),off=(x.off||[]).includes(wdOf(d.day));return `<option value="${x.id}"${x.id===d.emp?' selected':''}>${esc(x.name)} · ${hrs(h)}/${x.max||'—'}h${off?' · OFF today':''}</option>`}).join('');
+ const rows=d.segs.map((p,i)=>{const msg=['f-s-'+i,'f-e-'+i].map(k=>sh.bad.get(k)).find(Boolean);
+  return `<div class="part"><span>${timeIn('f-s-'+i,p.s)}</span><span>${timeIn('f-e-'+i,p.e)}</span><select class="rs" id="f-r-${i}" aria-label="Role">${roleOpts(p.r,e)}</select><button class="ib" data-act="rmPart" data-i="${i}" aria-label="Remove part"${d.segs.length>1?'':' disabled'}>✕</button>${msg?`<span class="badtxt">${esc(msg)}</span>`:''}</div>`}).join('');
+ const wh=e?others.filter(s=>s.emp===e.id).reduce((a,s)=>a+shiftHrs(s),0)+shiftHrs(draft):0;
+ const probe=sh.bad.size?[]:issues(st,{...wk,shifts:[...others,draft]}).filter(i=>i.sid===d.id||(i.emp===d.emp&&i.day==null));
+ return `<div class="row"><h2>${sh.isNew?'Add shift':'Edit shift'}</h2><span class="sp"></span><span class="note">${WDL[wdOf(d.day)]}</span></div>
+ <label class="lbl">Employee<select id="f-emp">${empOpts}</select></label>
+ <div class="lbl">What they're doing<small>One line per part of the day. Example: GM 8–2, break 2–2:30, ERO 2:30–7:30. For a split shift, leave a gap: CSA 8–12, then CSA 3–6. Type times like 8, 230 or 855.</small></div>
+ <div class="part hd"><span>From</span><span>To</span><span class="rh">Doing</span><span></span></div>${rows}
+ <div class="row"><button class="btn" data-act="addPart" data-k="work">+ Add part</button><button class="btn" data-act="addPart" data-k="BRK">+ Break</button></div>
+ <div class="mt"><span><b>${hrs(shiftHrs(draft))}</b> paid hrs · ${tm(draft.start)}–${tm(draft.end)}</span>${e?`<span${e.max&&wh>e.max?' class="over"':''}>${hrs(wh)} / ${e.max||'—'} this week</span>`:''}</div>
+ ${issueList(probe)}
+ <div class="row"><button class="btn pri" data-act="saveShift">Save</button><button class="btn" data-act="close">Cancel</button><span class="sp"></span>${sh.isNew?'':'<button class="btn" data-act="dupShift">Copy to…</button><button class="btn del" data-act="delShift">Delete</button>'}</div>
+ ${sh.dup?`<div class="box" style="margin:0"><div class="lbl">Copy this shift to</div><div class="picks">${[0,1,2,3,4,5,6].filter(i=>i!==d.day).map(i=>`<button class="pk" data-act="dupTo" data-i="${i}">${WD[wdOf(i)]}</button>`).join('')}</div><p class="note">Same person, same times. Change the person after if needed.</p></div>`:''}`}
+function pullShift(){const d=S.sheet.d,v=id=>$(id)?$(id).value:null,bad=S.sheet.bad=new Map();
+ if(v('f-emp'))d.emp=v('f-emp');let prev=null;
+ d.segs=d.segs.map((p,i)=>{const q={...p};const a=parseT(v('f-s-'+i),prev!=null?prev-1:null),b0=v('f-e-'+i);
+  if(a==null)bad.set('f-s-'+i,"Couldn't read the start time");else q.s=a;
+  const b=parseT(b0,q.s);if(b==null)bad.set('f-e-'+i,"Couldn't read the end time");else q.e=b;
+  q.r=v('f-r-'+i)||p.r;
+  if(!bad.has('f-e-'+i)&&q.e<=q.s)bad.set('f-e-'+i,'Ends before it starts');
+  if(!bad.has('f-s-'+i)&&prev!=null&&q.s<prev)bad.set('f-s-'+i,'Starts before the part above ends');
+  prev=q.e;return q})}
+function toShift(d){const segs=d.segs.map(p=>({s:p.s,e:p.e,r:p.r}));return{id:d.id,emp:d.emp,day:d.day,start:Math.min(...segs.map(p=>p.s)),end:Math.max(...segs.map(p=>p.e)),segs}}
+
+function empForm(sh){const e=sh.d;
+ return `<h2>${sh.isNew?'Add employee':'Edit employee'}</h2>
+ <label class="lbl">Name<input id="e-name" value="${esc(e.name)}" autocomplete="off"></label>
+ <div class="grid2"><label class="lbl">Main job<select id="e-main">${depOn(store()).map(dk=>`<optgroup label="${DN[dk]}">${JOBS.filter(j=>j[2]===dk).map(([k,n])=>`<option value="${k}"${mainJob(e)===k?' selected':''}>${n}</option>`).join('')}</optgroup>`).join('')}</select></label>
+ <label class="lbl">Max hours / week<input id="e-max" type="number" inputmode="numeric" value="${esc(e.max??'')}"></label></div>
+ <label class="lbl">Pay class<select id="e-pay"><option${e.pay!=='Salary'?' selected':''}>Hourly</option><option${e.pay==='Salary'?' selected':''}>Salary</option></select></label>
+ <div class="lbl">Certified in<small>${e.pay==='Salary'?'Salary staff can cover every role':'Training, maintenance and other are open to everyone'}</small></div>
+ ${depOn(store()).map(dk=>`${multi(store())?`<small class="note">${DN[dk]}</small>`:''}<div class="picks">${ROLES.filter(r=>r.d===dk).map(r=>`<button class="pk${(e.roles||[]).includes(r.k)?' on':''}" data-act="pickRole" data-k="${r.k}" title="${r.n}">${r.k}</button>`).join('')}</div>`).join('')}
+ <div class="lbl">Can't work<small>Days they're never available. Scheduling them gets flagged.</small></div>
+ <div class="picks">${WD.map((n,i)=>`<button class="pk${(e.off||[]).includes(i)?' on':''}" data-act="pickOff" data-i="${i}">${n}</button>`).join('')}</div>
+ <label class="lbl">Availability notes<input id="e-notes" value="${esc(e.notes||'')}" placeholder="e.g. after 3pm on weekdays"></label>
+ <div class="grid2"><label class="lbl">ADP employee ID<input id="e-adp" value="${esc(e.adp||'')}" autocomplete="off" placeholder="Optional"></label>
+ <label class="lbl">Cell phone<input id="e-phone" type="tel" inputmode="tel" value="${esc(e.phone||'')}" autocomplete="off" placeholder="Optional"></label></div>
+ <label class="chk"><input type="checkbox" id="e-text"${e.okText?' checked':''}> OK to text schedule alerts</label>
+ <div class="row"><button class="btn pri" data-act="saveEmp">Save</button><button class="btn" data-act="close">Cancel</button><span class="sp"></span>${sh.isNew?'':'<button class="btn del" data-act="delEmp">Remove</button>'}</div>
+ ${sh.confirmDel?`<div class="banner">Remove ${esc(e.name)}? Their shifts this week go too. <button class="btn del" data-act="delEmp2">Yes, remove</button></div>`:''}`}
+function pullEmp(){const d=S.sheet.d;d.name=$('e-name').value.trim();d.pay=$('e-pay').value;d.main=$('e-main').value;d.max=$('e-max').value===''?null:+$('e-max').value;d.notes=$('e-notes').value.trim();d.adp=$('e-adp').value.trim();d.phone=$('e-phone').value.trim();d.okText=$('e-text').checked}
+
+/* ---------- printing (no hours, budget or flags on paper) ---------- */
+const loadJs=src=>new Promise((ok,bad)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const t=document.createElement('script');t.src=src;t.onload=ok;t.onerror=bad;document.head.appendChild(t)});
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+async function printPdf(kind,dk){const dl={save:async({filename,data})=>{const u=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));const a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}};
+ toast('Building PDF…');
+ try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')}catch(e){toast("Couldn't load the PDF tool. Check your connection");return}
+ const st=store(),wk=week(),start=fromKey(S.weekKey),ord=ordFn(st),doc=new window.jspdf.jsPDF({orientation:'landscape',unit:'pt',format:'letter'});
+ const PW=doc.internal.pageSize.getWidth(),PH=doc.internal.pageSize.getHeight();
+ const title=(t,sub)=>{doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(18);doc.text(t,30,38);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);doc.text(sub,30,54);doc.setTextColor(20)};
+ const DL=dk?' · '+DN[dk]:'';
+ const weekPage=()=>{title(`${st.name}${DL} schedule`,`Week of ${md(start)} – ${md(addDays(start,6))}`);
+  const body=team(st).filter(e=>wk.shifts.some(s=>s.emp===e.id&&inDept(st,s,dk))).map(e=>[e.name,...Array.from({length:7},(_,i)=>wk.shifts.filter(s=>s.emp===e.id&&s.day===i&&inDept(st,s,dk)).sort((a,b)=>a.start-b.start).map(s=>`${tm(s.start)} – ${tm(s.end)}\n${rolesOf(s).join('/')}`).join('\n'))]);
+  doc.autoTable({head:[['Employee',...Array.from({length:7},(_,i)=>`${WD[wdOf(i)]} ${md(addDays(start,i))}`)]],body,startY:66,theme:'grid',styles:{fontSize:10,cellPadding:5,valign:'top',textColor:20,minCellHeight:30},headStyles:{fillColor:[11,11,16],textColor:255},columnStyles:{0:{fontStyle:'bold',cellWidth:110}},margin:{left:30,right:30}})};
+ const lv=dk==='LUBE'||(!dk&&!washOn(st)),cset=dk?[dk]:washOn(st)?washSet(st):['LUBE'];
+ const dayPage=(d,first)=>{const all=wk.shifts.filter(s=>s.day===d&&inDept(st,s,dk)).sort((a,b)=>ord(a.emp)-ord(b.emp)||a.start-b.start),h=hoursFor(st,wdOf(d),lv);
+  const lo=Math.min(h?h.open-60:420,...all.map(s=>s.start)),hi=Math.max(h?h.close+60:1260,...all.map(s=>s.end)),A=Math.floor(lo/60)*60,B=Math.ceil(hi/60)*60;
+  const L=30,NW=118,TW=78,X0=L+NW+TW,X1=PW-30,x=m=>X0+(m-A)/(B-A)*(X1-X0),top=70,avail=PH-top-60;
+  let RH=Math.min(24,avail/(all.length+2)),per=all.length||1;if(RH<16){RH=18;per=Math.floor(avail/RH)-2}
+  const pages=[];for(let k=0;k<all.length;k+=per)pages.push(all.slice(k,k+per));if(!pages.length)pages.push([]);
+  pages.forEach((sh,pi)=>{if(pi||!first)doc.addPage();const last=pi===pages.length-1,rows=sh.length+(last?2:1);
+   title(`${st.name}${DL} · ${WDL[wdOf(d)]} ${md(addDays(start,d))}`,(h?`Open ${tm(h.open)} – ${tm(h.close)}${+st.closeOut&&!lv?`, close-out till ${tm(h.close+ +st.closeOut)}`:''}`:'Closed')+(pages.length>1?`   ·   page ${pi+1} of ${pages.length}`:''));
+   doc.setFontSize(8);doc.setTextColor(90);doc.setFont('helvetica','normal');
+   for(let m=A;m<=B;m+=30){doc.setDrawColor(m%60?225:190);doc.setLineWidth(.5);doc.line(x(m),top,x(m),top+RH*rows);if(m%60===0&&m<B)doc.text(tm(m),x(m)+2,top+RH*.65)}
+   doc.setFont('helvetica','bold');doc.text('Employee',L,top+RH*.65);doc.text('Shift',L+NW,top+RH*.65);
+   sh.forEach((s,k)=>{const y=top+RH*(k+1),e=emp(st,s.emp);doc.setDrawColor(210);doc.line(L,y,X1,y);
+    doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(Math.min(10,RH*.45));doc.text(doc.splitTextToSize(e?e.name:'?',NW-6)[0],L,y+RH*.62);
+    doc.setFont('helvetica','normal');doc.text(`${tm(s.start)} – ${tm(s.end)}`,L+NW,y+RH*.62);
+    for(const g of pieces(s)){if(g.k==='GAP')continue;const x0=x(g.s),w=x(g.e)-x0;doc.setFillColor(...rgb(RC[g.k]||'#555555'));doc.rect(x0,y+2,w,RH-4,'F');
+     const lab=g.k==='BRK'?'brk':g.k;doc.setFontSize(Math.min(8,RH*.38));if(w>doc.getTextWidth(lab)+4){doc.setTextColor(255);doc.text(lab,x0+w/2,y+RH*.62,{align:'center'})}}});
+   if(!last){doc.setDrawColor(210);doc.line(L,top+RH*rows,X1,top+RH*rows);return}
+   const yF=top+RH*(sh.length+1),cv=coverage(st,wk,d,cset);doc.setDrawColor(150);doc.line(L,yF,X1,yF);doc.setTextColor(20);doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text('# '+deptLabel(st,dk),L,yF+RH*.62);doc.setFont('helvetica','normal');
+   for(let m=A;m<B;m+=30){const n=Math.min(...[0,5,10,15,20,25].map(k=>cv.count(m+k)));if(n||(h&&m>=h.open&&m<h.close))doc.text(String(n),x(m)+(x(m+30)-x(m))/2,yF+RH*.62,{align:'center'})}
+   let lx=L,ly=Math.min(top+RH*rows+20,PH-30);doc.setFontSize(8);for(const r of rolesFor(st,dk).concat([{k:'brk',n:'Break',c:'#8a8a8a'}])){doc.setFillColor(...rgb(r.c));doc.rect(lx,ly-7,8,8,'F');doc.setTextColor(60);doc.text(`${r.k} ${r.n}`,lx+11,ly);lx+=doc.getTextWidth(`${r.k} ${r.n}`)+24;if(lx>X1-100){lx=L;ly+=13}}})};
+ let name;
+ const nn=st.name+(dk?' '+DN[dk]:'');
+ if(kind==='week'){weekPage();name=`${nn} week ${S.weekKey}`}
+ else if(kind==='day'){dayPage(S.day,true);name=`${nn} ${WDL[wdOf(S.day)]} ${keyOf(addDays(start,S.day))}`}
+ else{const ds=[0,1,2,3,4,5,6].filter(d=>wk.shifts.some(s=>s.day===d&&inDept(st,s,dk)));if(!ds.length){toast('No shifts in that department this week');return}ds.forEach((d,i)=>dayPage(d,i===0));name=`${nn} hourly ${S.weekKey}`}
+ try{await dl.save({filename:`${name}.pdf`,data:doc.output('arraybuffer')});toast('PDF saved. Open it to print')}catch(e){if(e&&e.code!=='declined')toast("Couldn't save the PDF")}}
+
+function saveSettings(){const st=store(),s2=clone(st),v=(id,d)=>$(id)?$(id).value:d,c=(id,d)=>$(id)?$(id).checked:d;
+ s2.name=v('s-name',st.name).trim()||st.name;const old=st.dept||{},dep={};
+ for(const d of DEPTS)dep[d.k]={...(old[d.k]||{}),on:c('d-on-'+d.k,depOn(st).includes(d.k))};
+ if(!DEPTS.some(d=>dep[d.k].on)){for(const d of DEPTS)dep[d.k].on=depOn(st).includes(d.k);toast('A store needs at least one department');saveStore({...clone(st)});return}
+ for(const k of ['FSV','DET'])if($('d-m-'+k))dep[k].min=+$('d-m-'+k).value||0;
+ if($('l-budget')){dep.LUBE.budget=+$('l-budget').value||0;dep.LUBE.min=+$('l-min').value||0;dep.LUBE.needMgr=$('l-mgr').checked;dep.LUBE.hours=Array.from({length:7},(_,wd)=>{const o=$('l-o-'+wd).value,cl=$('l-c-'+wd).value;return o===''||cl===''?null:{open:+o,close:+cl}})}
+ else if(dep.LUBE.on&&!(old.LUBE||{}).hours)dep.LUBE.hours=clone(st.hours||[]);
+ s2.dept=dep;
+ if($('s-budget')){s2.ppBudget=+$('s-budget').value||0;s2.ppExtra=0;delete s2.budget;delete s2.extra;s2.minStaff=Math.max(0,+$('s-min').value||0);s2.closeOut=+$('s-co').value||0;s2.needMgr=$('s-mgr').checked;
+  s2.hours=Array.from({length:7},(_,wd)=>{const o=$('h-o-'+wd).value,cl=$('h-c-'+wd).value;return o===''||cl===''?null:{open:+o,close:+cl}})}
+ saveStore(s2)}
+let toastT;function toast(msg){clearTimeout(toastT);let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.appendChild(t)}t.textContent=msg;toastT=setTimeout(()=>t.remove(),2600)}
+
+/* ---------- events ---------- */
+document.addEventListener('change',ev=>{const t=ev.target;
+ if(t.id&&t.id.startsWith('d-on-')){saveSettings();return}
+ if(t.id==='storeSel'){S.storeId=t.value;try{localStorage.setItem('sched.store',t.value)}catch(e){}render();return}
+ if(S.sheet&&S.sheet.type==='shift'&&t.id&&t.id.startsWith('f-')){pullShift();setTimeout(()=>{const f=document.activeElement&&document.activeElement.id;renderSheet();const n=f&&$(f);if(n){n.focus();if(n.select)n.select()}},0)}});
+document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('tin'))setTimeout(()=>e.target.select(),0)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet){S.sheet=null;renderSheet()}});
+document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.target.closest('.lane'))return}const el=ev.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
+ if(a==='close'&&el.classList.contains('scrim')&&ev.target!==el)return;
+ const st=store();
+ switch(a){
+ case 'signIn':case 'signUp':case 'forgot':case 'signOut':case 'setPw':authAct(a);break;
+ case 'memAdd':{const em=($('mem-em').value||'').trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(em)){toast('Enter a full email address');break}
+  SB.from('members').upsert({email:em,store:st.id,role:'gm'}).then(({error})=>{if(error)toast("Couldn't add them");else{toast(em+' can now open '+st.name);loadMembers()}});break}
+ case 'memDel':{const em=el.dataset.em;if(!confirm('Remove '+em+' from '+st.name+'?'))break;
+  SB.from('members').delete().eq('email',em).eq('store',st.id).then(({error})=>{if(error)toast("Couldn't remove them");else{toast(em+' removed');loadMembers()}});break}
+ case 'tab':S.tab=el.dataset.k;render();scrollTo(0,0);break;
+ case 'day':S.day=+el.dataset.i;render();break;
+ case 'wk':S.weekKey=keyOf(addDays(fromKey(S.weekKey),7*+el.dataset.n));subWeek();render();break;
+ case 'close':S.sheet=null;renderSheet();break;
+ case 'addShift':{if(!(st.roster||[]).length){toast('Add people on the Team tab first');S.tab='team';render();break}
+  const h=hoursFor(st,wdOf(S.day)),s0=h?h.open:480,e0=team(st)[0];
+  S.sheet={type:'shift',isNew:true,bad:new Map(),d:{id:uid(),day:S.day,emp:e0.id,segs:[{s:s0,e:s0+240,r:mainJob(e0)},{s:s0+240,e:s0+270,r:'BRK'},{s:s0+270,e:s0+510,r:mainJob(e0)}]}};renderSheet();break}
+ case 'brush':S.brush=el.dataset.k;render();break;
+ case 'undo':{const u=S.undo[S.undo.length-1];if(!u||u.k!==S.storeId+S.weekKey)break;S.undo.pop();const wk=clone(week());wk.shifts=u.shifts;saveWeek(wk);toast('Undone');break}
+ case 'editShift':{if(!S.canWrite||S.brush)break;const s=week().shifts.find(x=>x.id===el.dataset.id);if(s){S.sheet={type:'shift',isNew:false,bad:new Map(),d:{id:s.id,emp:s.emp,day:s.day,segs:clone(partsOf(s))}};renderSheet()}break}
+ case 'addPart':{pullShift();const d=S.sheet.d,l=d.segs[d.segs.length-1],brk=el.dataset.k==='BRK',work=[...d.segs].reverse().find(p=>p.r!=='BRK');
+  d.segs.push({s:l.e,e:Math.min(1440,l.e+(brk?30:120)),r:brk?'BRK':(work?work.r:'CSA')});S.sheet.bad=new Map();renderSheet();break}
+ case 'rmPart':pullShift();S.sheet.d.segs.splice(+el.dataset.i,1);S.sheet.bad=new Map();renderSheet();break;
+ case 'flip':{pullShift();const m=el.dataset.id.match(/^f-([se])-(\d+)$/);if(m){const p=S.sheet.d.segs[+m[2]],k=m[1];p[k]=p[k]<720?p[k]+720:p[k]-720}S.sheet.bad.delete(el.dataset.id);renderSheet();break}
+ case 'saveShift':{pullShift();if(S.sheet.bad.size){renderSheet();toast('Fix the times in red first');break}const sh=toShift(S.sheet.d),wk=clone(week());wk.shifts=wk.shifts.filter(s=>s.id!==sh.id).concat([sh]);S.sheet=null;saveWeek(wk);toast('Shift saved');break}
+ case 'dupShift':pullShift();S.sheet.dup=!S.sheet.dup;renderSheet();break;
+ case 'dupTo':{if(S.sheet.bad.size){toast('Fix the times in red first');break}const sh={...toShift(S.sheet.d),id:uid(),day:+el.dataset.i},wk=clone(week());wk.shifts.push(sh);saveWeek(wk);toast(`Copied to ${WD[wdOf(sh.day)]}`);break}
+ case 'delShift':{const id=S.sheet.d.id,wk=clone(week());wk.shifts=wk.shifts.filter(s=>s.id!==id);S.sheet=null;saveWeek(wk);toast('Shift deleted');break}
+ case 'status':{const wk=clone(week());wk.status=el.dataset.s;saveWeek(wk);toast(wk.status==='posted'?'Schedule posted':'Back to draft');break}
+ case 'copyLast':{const prev=keyOf(addDays(fromKey(S.weekKey),-7)),sid=S.storeId,k=S.weekKey;
+  S.db.doc('weeks/'+sid+'_'+prev).get().then(snap=>{const x=snap.exists?snap.data():null;if(!x||!(x.shifts||[]).length){toast('No schedule found for last week');return}if(S.storeId!==sid||S.weekKey!==k)return;
+   const ids=new Set((store().roster||[]).map(e=>e.id)),sh=x.shifts.filter(s=>ids.has(s.emp)).map(s=>({...clone(s),id:uid()}));saveWeek({shifts:sh,status:'draft'});toast(`Copied ${sh.length} shifts from last week`)}).catch(()=>toast("Couldn't load last week"));break}
+ case 'print':{if(week().status!=='posted'){toast('Post the schedule first');break}const dk=el.dataset.d!=null?el.dataset.d:($('pdept')?$('pdept').value:'');S.pdept=dk;printPdf(el.dataset.k,dk);break}
+ case 'dept':S.dept=el.dataset.k;S.brush='';render();break;
+ case 'editEmp':{if(!S.canWrite)break;const e=(st.roster||[]).find(x=>x.id===el.dataset.id);S.sheet={type:'emp',isNew:!e,d:e?clone(e):{id:uid(),name:'',pay:'Hourly',main:'CSA',roles:['CSA'],off:[],max:16,notes:''}};renderSheet();break}
+ case 'pickRole':{pullEmp();const r=S.sheet.d.roles=S.sheet.d.roles||[],i=r.indexOf(el.dataset.k);i<0?r.push(el.dataset.k):r.splice(i,1);renderSheet();break}
+ case 'pickOff':{pullEmp();const r=S.sheet.d.off=S.sheet.d.off||[],k=+el.dataset.i,i=r.indexOf(k);i<0?r.push(k):r.splice(i,1);r.sort();renderSheet();break}
+ case 'saveEmp':{pullEmp();const d=S.sheet.d;if(!d.name){toast('Add a name first');break}const s2=clone(st),idx=(st.roster||[]).findIndex(x=>x.id===d.id);s2.roster=(s2.roster||[]).filter(x=>x.id!==d.id);idx<0?s2.roster.push(d):s2.roster.splice(idx,0,d);S.sheet=null;saveStore(s2);toast('Saved');break}
+ case 'delEmp':pullEmp();S.sheet.confirmDel=true;renderSheet();break;
+ case 'delEmp2':{const id=S.sheet.d.id,s2=clone(st);s2.roster=s2.roster.filter(x=>x.id!==id);S.sheet=null;saveStore(s2);const wk=week();if(wk.shifts.some(s=>s.emp===id)){const w2=clone(wk);w2.shifts=w2.shifts.filter(s=>s.emp!==id);saveWeek(w2)}toast('Removed');break}
+ case 'saveStore':saveSettings();toast('Settings saved');break;
+ case 'newStore':{if(!S.owner)break;const id='store-'+uid(),nn=($('new-name')&&$('new-name').value.trim())||'New store';S.storeId=id;S.tab='team';saveStore({id,name:nn,dept:{EXP:{on:true}},ppBudget:0,ppExtra:0,minStaff:2,needMgr:true,hours:Array.from({length:7},()=>({open:480,close:1170})),roster:[]});toast('Store added. Fill in its details below');break}
+ case 'anchor':{const k=el.dataset.n==='0'?S.weekKey:keyOf(addDays(fromKey(S.weekKey),-7));S.payAnchor=k;subWeek();render();save('app/config',{weekStartDay:S.weekStartDay,payAnchor:k});toast('Pay periods updated');break}
+ }});
+render();boot().catch(()=>{S.status='nodb';render()});
+}
+</script>
+</body>
+</html>
