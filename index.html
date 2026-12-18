@@ -139,9 +139,9 @@ const SUPABASE_KEY='sb_publishable_WQWd5CtlrBeEyYKecGbSwA_SzKM_S2l';
 const DEPTS=[{k:'EXP',n:'Express'},{k:'FSV',n:'Full service'},{k:'LUBE',n:'Lube'},{k:'DET',n:'Detail'}];
 const DN=Object.fromEntries(DEPTS.map(d=>[d.k,d.n]));
 const ROLES=[
- {k:'GMD',n:'GM duties',c:'#3b1287',d:'EXP'},{k:'SL',n:'Site leader',c:'#e0116f',d:'EXP'},{k:'CSA',n:'Service advisor',c:'#d0103a',d:'EXP'},
- {k:'ERO',n:'Entry ride operator',c:'#2563eb',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#1d5b55',d:'EXP'},
- {k:'FS',n:'Full service attendant',c:'#f4909e',d:'FSV'},{k:'FSI',n:'Interior',c:'#a78bfa',d:'FSV',st:1},{k:'FSD',n:'Drying / Secado',c:'#10b981',d:'FSV',st:1},{k:'VAC',n:'Vacuum / Aspiradora',c:'#f97316',d:'FSV',st:1},{k:'WIN',n:'Glass / Vidrios',c:'#67e8f9',d:'FSV',st:1},{k:'TIR',n:'Tire shine / Brillo de llantas',c:'#a3e635',d:'FSV',st:1},{k:'MAT',n:'Mat cleaner / Limpieza de tapetes',c:'#facc15',d:'FSV',st:1},
+ {k:'GMD',n:'GM duties',c:'#3b1287',d:'EXP'},{k:'SL',n:'Supervisor',c:'#e0116f',d:'EXP'},{k:'CSA',n:'CSA',c:'#d0103a',d:'EXP'},
+ {k:'ERO',n:'ERO',c:'#2563eb',d:'EXP'},{k:'LC',n:'Lot concierge',c:'#1d5b55',d:'EXP'},
+ {k:'FS',n:'Full service',c:'#f4909e',d:'FSV'},{k:'FSI',n:'Interior',c:'#a78bfa',d:'FSV',st:1},{k:'FSD',n:'Drying / Secado',c:'#10b981',d:'FSV',st:1},{k:'VAC',n:'Vacuum / Aspiradora',c:'#f97316',d:'FSV',st:1},{k:'WIN',n:'Glass / Vidrios',c:'#67e8f9',d:'FSV',st:1},{k:'TIR',n:'Tire shine / Brillo de llantas',c:'#a3e635',d:'FSV',st:1},{k:'MAT',n:'Mat cleaner / Limpieza de tapetes',c:'#facc15',d:'FSV',st:1},
  {k:'LMG',n:'Lube manager',c:'#042f2e',d:'LUBE'},{k:'LSW',n:'Service writer',c:'#164e63',d:'LUBE'},{k:'LUB',n:'Upper bay tech',c:'#0d9488',d:'LUBE'},{k:'LLB',n:'Lower bay / pit',c:'#115e59',d:'LUBE'},{k:'LT',n:'Lube tech',c:'#0f766e',d:'LUBE'},
  {k:'DTL',n:'Detail lead',c:'#3f6212',d:'DET'},{k:'DT',n:'Detail tech',c:'#65a30d',d:'DET'},
  {k:'TR',n:'Training',c:'#0891b2',d:null},{k:'MT',n:'Maintenance',c:'#a8a29e',d:null},{k:'MISC',n:'Other',c:'#475569',d:null}];
@@ -230,7 +230,7 @@ function issues(st,wk){const out=[];if(!st)return out;const min=+st.minStaff||0;
   if(h){const cv=coverage(st,wk,d,washSet(st)),low=[],nom=[],co=+st.closeOut||0;
    for(let t=h.open;t<h.close+co;t+=5){const need=t<h.close?min:1;if(cv.count(t)<need)low.push(t);if(st.needMgr&&cv.mgr(t)<1)nom.push(t)}
    for(const r of ranges(low))out.push({sev:'bad',day:d,msg:r.s>=h.close?`${tm(r.s)}–${tm(r.e)}: no one on site for close-out`:`${tm(r.s)}–${tm(r.e)}: fewer than ${min} on site`});
-   for(const r of ranges(nom))out.push({sev:'warn',day:d,msg:`${tm(r.s)}–${tm(r.e)}: no GM, salary or site leader on site`});
+   for(const r of ranges(nom))out.push({sev:'warn',day:d,msg:`${tm(r.s)}–${tm(r.e)}: no GM, salary or supervisor on site`});
    for(const k of ['FSV','DET']){if(!depOn(st).includes(k))continue;const dm=deptMin(st,k);if(!dm)continue;const dc=coverage(st,wk,d,[k]),lo2=[];for(let t=h.open;t<h.close;t+=5)if(dc.count(t)<dm)lo2.push(t);for(const r of ranges(lo2))out.push({sev:'bad',day:d,dept:k,msg:`${DN[k]}: fewer than ${dm} working ${tm(r.s)}–${tm(r.e)}`})}}
   const lh=lubeOn(st)&&hoursFor(st,wd,true);
   if(lh){const lc=coverage(st,wk,d,['LUBE']),lm=+LC(st).min||0,lo3=[],nm3=[];for(let t=lh.open;t<lh.close;t+=5){if(lc.count(t)<lm)lo3.push(t);if(LC(st).needMgr&&lc.mgr(t)<1)nm3.push(t)}
@@ -415,7 +415,7 @@ function hubView(){const all=visible(),L=hubList(),mine=(S.myStores||[]).length,
  return `<div class="row hubbar">${seg}<span class="sp"></span><button class="btn" data-act="editView">${mine?'Edit my stores':'Pick my stores'}</button></div>
  ${all.length>8?`<input id="hubQ" class="srch" type="search" placeholder="Search ${all.length} stores" value="${esc(S.hubQ||'')}" autocomplete="off">`:''}
  ${f&&!L.length?'':''}${L.length?`<div class="slist">${L.map(row).join('')}</div>`:`<div class="empty">${all.length?(S.hubQ?'No store matches that search.':'None of your stores yet. Tap <b>Pick my stores</b>.'):'No stores yet. Upload your store list below.'}</div>`}
- ${S.as?'':setup}${S.as?'':`<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}`}
+ ${S.as||!S.owner?'':setup}${S.as?'':`<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}`}
 function checklist(sel,q){const all=Object.values(S.stores).sort(byName),k=normName(q||''),l=k?all.filter(x=>normName(x.name).includes(k)):all;
  return `<div class="row"><input id="ck-q" class="srch" type="search" placeholder="Search stores" value="${esc(q||'')}" autocomplete="off" style="flex:1;margin:0"><button class="btn" data-act="ckAll" data-on="1">All</button><button class="btn" data-act="ckAll" data-on="">None</button></div>
  <p class="note" id="ck-n">${sel.length} of ${all.length} checked</p>
@@ -510,7 +510,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
  const pal=S.canWrite?`<div class="pal"><span class="note">Drag to paint:</span>${[['','Off'],...rolesFor(st,dk).map(r=>[r.k,LAB(r.k)]),['BRK','Break'],['ERASE','Erase']].map(([k,n])=>`<button class="pc${S.brush===k?' on':''}" data-act="brush" data-k="${k}"${k&&k!=='ERASE'?` style="--c:${RC[k]}"`:''}>${n}</button>`).join('')}${undo?'<button class="pc" data-act="undo">↶ Undo</button>':''}</div>
  <p class="note" style="margin:0 0 8px">${S.brush?`Drag across anyone's row to ${S.brush==='ERASE'?'erase that time':S.brush==='BRK'?'put a break inside their shift':'paint '+S.brush}. Tap Off when done.`:'Pick a role to paint shifts in. On a computer you can also drag the ends of a bar, slide a break, or drag a bar to move it. Tap a bar to type exact times.'}</p>`:'';
  const head=`<div class="days">${days}</div><div class="row" style="margin-bottom:8px"><h2>${WDL[wdOf(S.day)]}</h2><span class="note">${h?`Open ${tm(h.open)}–${tm(h.close)}${co?` · close-out till ${tm(h.close+co)}`:''}`:'Closed'}${min?` · need ${min} ${lv||(dk&&dk!=='EXP')?'in '+(dk?DN[dk]:'Lube'):'on site'}`:''}</span><span class="sp"></span>${sh.length&&wk.status==='posted'?`<button class="btn" data-act="print" data-k="day" data-d="${dk}">Print ${dk?DN[dk]+' ':''}day</button>`:''}</div>`+dsel+pal;
- if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button><button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button></div>':''}`;
+ if(!sh.filter(s=>inDept(st,s,dk)).length&&!S.brush)return head+`<div class="empty">No ${dk?DN[dk]+' ':''}shifts on ${WDL[wdOf(S.day)]} yet.${S.canWrite?' Pick a role above and drag across a row, or tap <b>+ Add shift</b>.':''}</div>${S.canWrite&&!wk.shifts.length?'<div class="box"><h3>Empty week</h3><p class="note">Start from last week and adjust.</p><button class="btn" data-act="copyLast">Copy last week</button>'+(S.owner?'<button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button>':'')+'</div>':''}`;
  const lo=Math.min(h?h.open-60:420,...sh.map(s=>s.start)),hi=Math.max(h?h.close+co+30:1260,...sh.map(s=>s.end));
  const A=Math.floor(lo/60)*60,B=Math.ceil(hi/60)*60,PX=Math.max(innerWidth<600?44:56,Math.floor((Math.min(innerWidth,1240)-2*Math.max(innerWidth*.04,12)-134)/((B-A)/60))),W=(B-A)/60*PX,x=m=>(m-A)/60*PX;
  S.tl={A,B,PX};
@@ -526,7 +526,7 @@ function dayView(){const st=store(),wk=week(),start=fromKey(S.weekKey),iss=issue
   const cls=inOpen?(n<(m<h.close?min:1)?'low':'ok')+(needM&&Math.min(...sub.map(cv.mgr))<1?' nm2':''):'';if(n||inOpen)cells+=`<div class="cov ${cls}" style="left:${x(m)+1}px;width:${PX/2-2}px">${n}</div>`}
  return head+`<div class="tl${people.length>15?' dense':''}"><div style="width:${W+112}px"><div class="tlr ax"><div class="nm" style="border:0"></div><div class="lane" style="width:${W}px">${ticks}</div></div>${rows}
  <div class="tlr" style="background:var(--soft)"><div class="nm" style="background:var(--soft)"># ${deptLabel(st,dk)}</div><div class="lane" style="width:${W}px">${cells}</div></div></div></div>
- <div class="legend">${rolesFor(st,dk).map(r=>`<span><i style="background:${r.c}"></i>${STATION.has(r.k)?r.n:r.k+' '+r.n}</span>`).join('')}<span><i style="background:#8a8a8a"></i>Break</span></div>${issueList(iss.filter(i=>(i.day===S.day||(i.sid&&sidDay[i.sid]===S.day&&i.day==null))&&(!dk||i.dept===dk||(i.sid&&inDept(st,wk.shifts.find(x=>x.id===i.sid)||{segs:[]},dk))||(dk==='EXP'&&!i.dept&&!i.sid))))}`}
+ <div class="legend">${rolesFor(st,dk).map(r=>`<span><i style="background:${r.c}"></i>${STATION.has(r.k)||r.n===r.k?r.n:r.k+' '+r.n}</span>`).join('')}<span><i style="background:#8a8a8a"></i>Break</span></div>${issueList(iss.filter(i=>(i.day===S.day||(i.sid&&sidDay[i.sid]===S.day&&i.day==null))&&(!dk||i.dept===dk||(i.sid&&inDept(st,wk.shifts.find(x=>x.id===i.sid)||{segs:[]},dk))||(dk==='EXP'&&!i.dept&&!i.sid))))}`}
 
 /* ---------- drag editing on the day timeline ---------- */
 const snap=m=>Math.round(m/15)*15;
@@ -591,14 +591,14 @@ function weekView(){const st=store(),wk=week(),start=fromKey(S.weekKey),t=totals
  ${issueList(iss.filter(i=>i.day==null))}
  <div class="box scroll" style="padding:0"><table class="wt"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>
  <div class="row" style="margin-top:14px">${S.canWrite?(posted?'<button class="btn" data-act="status" data-s="draft">Back to draft</button>':`<button class="btn go" data-act="status" data-s="posted"${wk.shifts.length?'':' disabled'}>Post schedule</button>`):''}
- ${posted?`${multi(st)?`<select id="pdept" aria-label="Department to print"><option value="">All departments</option>${depOn(st).map(k=>`<option value="${k}"${S.pdept===k?' selected':''}>${DN[k]}</option>`).join('')}</select>`:''}<button class="btn pri" data-act="print" data-k="week">Print week</button><button class="btn" data-act="print" data-k="days">Print hourly (all days)</button>`:''}${S.canWrite&&!wk.shifts.length?'<button class="btn" data-act="copyLast">Copy last week</button>':''}${S.canWrite?'<button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button>':''}</div>
+ ${posted?`${multi(st)?`<select id="pdept" aria-label="Department to print"><option value="">All departments</option>${depOn(st).map(k=>`<option value="${k}"${S.pdept===k?' selected':''}>${DN[k]}</option>`).join('')}</select>`:''}<button class="btn pri" data-act="print" data-k="week">Print week</button><button class="btn" data-act="print" data-k="days">Print hourly (all days)</button>`:''}${S.canWrite&&!wk.shifts.length?'<button class="btn" data-act="copyLast">Copy last week</button>':''}${S.canWrite&&S.owner?'<button class="btn" data-act="csvPick" data-k="sched">Upload schedule (CSV)</button>':''}</div>
  <p class="note">${posted?'':'<b>Printing unlocks once the schedule is posted.</b> '}Prints show names, times and roles only. Hours, budget and flags stay on this screen.${multi(st)?' Pick a department to print just that crew\'s schedule.':''}</p>`}
 
 function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  const hrsRows=[0,1,2,3,4,5,6].map(i=>{const wd=wdOf(i),h=(st.hours||[])[wd]||{};return `<div class="row"><b style="width:44px">${WD[wd]}</b><span class="sp">${timeSel('h-o-'+wd,h.open)}</span><span class="sp">${timeSel('h-c-'+wd,h.close)}</span></div>`}).join('');
  return `<h2>Team</h2><p class="note">Name, main job, max hours and availability. Sorted by main job, the same order as the schedule.</p>
  <div class="list">${team(st).map((e,i,a)=>`${multi(st)&&(i===0||homeDept(a[i-1])!==homeDept(e))?`<h3 style="margin:10px 0 2px">${DN[homeDept(e)]}</h3>`:''}<button class="emp" data-act="editEmp" data-id="${e.id}"><span class="chip c-mute job">${mainJob(e)==='GMD'?'GM':mainJob(e)}</span><div class="sp"><b>${esc(e.name)}</b><div class="r">${e.pay==='Salary'?'Salary':esc((e.roles||[]).join(', ')||'No roles set')}${(e.off||[]).length?' · off '+e.off.map(d=>WD[d]).join(', '):''}${e.notes?' · '+esc(e.notes):''}</div></div><span class="num">${e.max||'—'}<small class="note"> max</small></span></button>`).join('')||'<div class="empty">No one on the roster yet.</div>'}</div>
- ${S.canWrite?'<div class="row" style="margin-top:10px"><button class="btn pri" data-act="editEmp" data-id="">+ Add employee</button><button class="btn" data-act="csvPick" data-k="here">Upload employees (CSV)</button><button class="btn" data-act="tpl" data-k="emp">Template</button></div>':''}
+ ${S.canWrite?'<div class="row" style="margin-top:10px"><button class="btn pri" data-act="editEmp" data-id="">+ Add employee</button>'+(S.owner?'<button class="btn" data-act="csvPick" data-k="here">Upload employees (CSV)</button><button class="btn" data-act="tpl" data-k="emp">Template</button>':'')+'</div>':''}
  <div class="box"><h3>Store settings</h3><div style="display:grid;gap:12px;margin-top:10px">
  <label class="lbl">Store name<input id="s-name" value="${esc(st.name)}"${dis}></label>
  <div class="lbl">Departments<small>Check what this store runs. Express, Full service and Detail share one car wash budget. Lube is kept separate, with its own budget, hours and staffing. A lube-only site can turn Express off.</small></div>
@@ -607,7 +607,7 @@ function teamView(){const st=store(),dis=S.canWrite?'':' disabled';
  <div class="grid2"><label class="lbl">Labor budget per pay period<input id="s-budget" type="number" inputmode="decimal" value="${esc(ppB(st)||'')}"${dis}><small>2 weeks, incl. salary${multi(st)&&depOn(st).filter(k=>WASH.includes(k)).length>1?', covers all car wash departments':''}</small></label>
  <label class="lbl">Minimum on site<input id="s-min" type="number" inputmode="numeric" value="${esc(st.minStaff??2)}"${dis}><small>${depOn(st).includes('EXP')&&multi(st)?'Express crew, while open':'While open'}</small></label></div>
  ${depOn(st).filter(k=>WASH.includes(k)).length>1?`<div class="lbl">Department targets per pay period<small>Optional. Each manager can work to their own number. Blank = no target. The car wash budget above is still the overall max.</small></div><div class="grid2">${depOn(st).filter(k=>WASH.includes(k)).map(k=>`<label class="lbl">${DN[k]}<input id="d-t-${k}" type="number" inputmode="decimal" value="${esc(((st.dept||{})[k]||{}).target||'')}"${dis}></label>`).join('')}</div>`:''}
- <label class="lbl"><span class="row"><input type="checkbox" id="s-mgr"${st.needMgr?' checked':''}${dis}> Need a GM or SL on site</span><small>Salary staff count</small></label>
+ <label class="lbl"><span class="row"><input type="checkbox" id="s-mgr"${st.needMgr?' checked':''}${dis}> Need a GM or supervisor on site</span><small>Salary staff count</small></label>
  ${['FSV','DET'].filter(k=>depOn(st).includes(k)).map(k=>`<label class="lbl">${DN[k]}: minimum working<input id="d-m-${k}" type="number" inputmode="numeric" value="${esc(((st.dept||{})[k]||{}).min||'')}"${dis}><small>Blank = no check</small></label>`).join('')}
  <div class="lbl">Open hours<small>Staffing is checked between open and close. Leave blank if closed.</small></div>${hrsRows}
  <label class="lbl">Close-out after closing<select id="s-co"${dis}>${[0,15,30,45,60].map(v=>`<option value="${v}"${(+st.closeOut||0)===v?' selected':''}>${v?v+' minutes':'None'}</option>`).join('')}</select><small>Someone (and a manager, if required) has to be on site until close-out ends</small></label></div></div>`:''}
@@ -639,7 +639,7 @@ function timeIn(id,val){const bad=S.sheet.bad&&S.sheet.bad.get(id);const has=val
 function renderSheet(){const L=$('layer'),sh=S.sheet;if(!sh){L.innerHTML='';return}
  L.innerHTML=`<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true">${sh.type==='shift'?shiftForm(sh):sh.type==='import'?importForm(sh):sh.type==='person'?personForm(sh):sh.type==='view'?viewForm(sh):empForm(sh)}</div></div>`}
 function roleOpts(val,e){const st=store(),groups=[...depOn(st).map(k=>[DN[k],ROLES.filter(r=>r.d===k||(r.k===val&&r.d===k))]),['Shared',ROLES.filter(r=>!r.d)]];if(val&&val!=='BRK'&&!groups.some(g=>g[1].some(r=>r.k===val))){const r=ROLES.find(x=>x.k===val);if(r)groups[0][1]=[r,...groups[0][1]]}
- const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${STATION.has(r.k)?r.n:r.k+' · '+r.n}${ok?'':' (not certified)'}</option>`};
+ const o=r=>{const ok=certOK(e,r.k);return `<option value="${r.k}"${r.k===val?' selected':''}>${STATION.has(r.k)||r.n===r.k?r.n:r.k+' · '+r.n}${ok?'':' (not certified)'}</option>`};
  return (val?'':'<option value="" selected>Pick a job…</option>')+groups.map(([n,l])=>`<optgroup label="${n}">${l.map(o).join('')}</optgroup>`).join('')+`<option value="BRK"${val==='BRK'?' selected':''}>Break</option>`}
 function shiftForm(sh){const st=store(),wk=week(),d=sh.d,e=emp(st,d.emp),others=wk.shifts.filter(s=>s.id!==d.id);
  const draft={...d,start:Math.min(...d.segs.map(p=>p.s)),end:Math.max(...d.segs.map(p=>p.e))};
@@ -675,7 +675,7 @@ function empForm(sh){const e=sh.d;
  <label class="lbl">Max hours / week<input id="e-max" type="number" inputmode="numeric" value="${esc(e.max??'')}"></label></div>
  <label class="lbl">Pay class<select id="e-pay"><option${e.pay!=='Salary'?' selected':''}>Hourly</option><option${e.pay==='Salary'?' selected':''}>Salary</option></select></label>
  <div class="lbl">Certified in<small>${e.pay==='Salary'?'Salary staff can cover every role':'Training, maintenance and other are open to everyone'}</small></div>
- ${depOn(store()).map(dk=>`${multi(store())?`<small class="note">${DN[dk]}</small>`:''}<div class="picks">${ROLES.filter(r=>r.d===dk).map(r=>`<button class="pk${(e.roles||[]).includes(r.k)?' on':''}" data-act="pickRole" data-k="${r.k}" title="${r.n}">${r.k}</button>`).join('')}</div>`).join('')}
+ ${depOn(store()).map(dk=>`${multi(store())?`<small class="note">${DN[dk]}</small>`:''}<div class="picks">${ROLES.filter(r=>r.d===dk&&!r.st).map(r=>`<button class="pk${(e.roles||[]).includes(r.k)?' on':''}" data-act="pickRole" data-k="${r.k}" title="${r.n}">${r.k}</button>`).join('')}</div>`).join('')}
  <div class="lbl">Can't work<small>Days they're never available. Scheduling them gets flagged.</small></div>
  <div class="picks">${WD.map((n,i)=>`<button class="pk${(e.off||[]).includes(i)?' on':''}" data-act="pickOff" data-i="${i}">${n}</button>`).join('')}</div>
  <label class="lbl">Availability notes<input id="e-notes" value="${esc(e.notes||'')}" placeholder="e.g. after 3pm on weekdays"></label>
@@ -764,7 +764,7 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  const st=store();
  switch(a){
  case 'signIn':case 'signUp':case 'forgot':case 'signOut':case 'setPw':authAct(a);break;
- case 'csvPick':$('csv-'+el.dataset.k).click();break;
+ case 'csvPick':if(!S.owner)break;$('csv-'+el.dataset.k).click();break;
  case 'tpl':el.dataset.k==='emp'?dlCsv('employees-template.csv',EMP_TPL):dlCsv('people-template.csv',PPL_TPL);break;
  case 'doImport':doImport();break;
  case 'delStore':{if(!S.owner||!st)break;if(!confirm(`Delete ${st.name}? Its roster and every schedule for it are removed. This can't be undone.`))break;const id=st.id;
