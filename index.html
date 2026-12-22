@@ -336,7 +336,21 @@ async function start(user){
  S.myStores=[];if(S.owner||S.isRM){try{const v=await db.doc('views/'+ME).get();if(v.exists){S.myStores=(v.data().stores||[]);if(S.myStores.length)S.hubF='mine'}}catch(e){}}
  db.collection('stores').onSnapshot(snap=>{clearTimeout(timer);const st={};for(const d of snap.docs)st[d.id]={id:d.id,...clone(d.data())};S.stores=st;S.single=!S.realOwner&&!S.realRM&&Object.keys(st).length===1;pickStore();S.status='ready';render();if((S.owner||S.isRM)&&!S.membersLoaded){S.membersLoaded=true;loadMembers()}},()=>{clearTimeout(timer);S.status='slow';render()});
  subWeek()}
-async function loadMembers(){const{data}=await SB.from('members').select('email,store,role,name').order('email');S.members=data||[];if(['team','stores','people'].includes(S.tab))render()}
+async function loadMembers(){const{data}=await SB.from('members').select('email,store,role,name').order('email');S.members=data||[];if(['team','stores','people'].includes(S.tab))render();loadWaiting()}
+/* ---------- waiting for access: logins that aren't on any store yet (needs "5 - waiting for access.sql") ---------- */
+async function loadWaiting(){if(!(S.realOwner||S.realRM)||!SB)return;
+ try{const{data,error}=await SB.rpc('waiting_access');if(error){S.waiting=[];S.waitErr=error.code==='PGRST202'||/function|schema cache/i.test(error.message||'')?'setup':'net'}else{S.waiting=data||[];S.waitErr=null}}catch(e){S.waiting=[];S.waitErr='net'}
+ try{if(S.db){const d=await S.db.doc('app/waiting').get();const x=d.exists?d.data():null;S.waitHidden=x&&Array.isArray(x.hidden)?x.hidden:[]}}catch(e){}
+ if(['stores','people'].includes(S.tab))render()}
+function waitBox(){if(S.as||!(S.realOwner||S.realRM))return '';
+ if(S.waitErr==='setup')return S.realOwner?`<div class="box"><h3>Waiting for access</h3><p class="note">To see people who made a login but aren't on a store yet, run <b>5 - waiting for access (run next).sql</b> once in Supabase.</p></div>`:'';
+ const hid=S.waitHidden||[],all=S.waiting||[],w=all.filter(x=>!hid.includes(x.email)),nh=all.length-w.length;
+ if(!w.length&&!nh)return '';
+ const dt=t=>t?new Date(t).toLocaleDateString([], {month:'numeric',day:'numeric'}):'';
+ return `<div class="box"><div class="row"><h3 style="margin:0">Waiting for access</h3>${w.length?`<span class="chip c-warn">${w.length}</span>`:''}<span class="sp"></span><button class="btn" data-act="waitLoad">Check again</button></div>
+ <p class="note">These people made a login but aren't on any store yet. Add them to their store${S.realOwner?', or hide anyone who shouldn\'t be here':''}.</p>
+ ${w.map(x=>`<div class="mem"><span class="sp"><b>${esc(x.email)}</b><br><small class="note">Signed up ${dt(x.signed_up)}${x.confirmed?'':" · hasn't confirmed their email yet"}</small></span><button class="btn pri" data-act="waitAdd" data-em="${esc(x.email)}">Add</button>${S.realOwner?`<button class="btn" data-act="waitHide" data-em="${esc(x.email)}">Hide</button>`:''}</div>`).join('')||'<p class="note">No one new.</p>'}
+ ${nh&&S.realOwner?`<p class="note" style="margin-top:8px">${nh} hidden · <button class="btn" data-act="waitUnhide">Show them again</button></p>`:''}</div>`}
 const canManage=sid=>S.owner||S.isRM;
 const visible=()=>{const a=Object.values(S.stores).sort(byName);return S.only?a.filter(x=>S.only.includes(x.id)):a};
 const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true});
@@ -460,7 +474,7 @@ function hubView(){const all=visible(),L=hubList(),mine=(S.myStores||[]).length,
   <span class="sf">${nb?`<span class="chip c-bad">${nb}</span>`:''}${nw?`<span class="chip c-warn">${nw}</span>`:''}</span><span class="ss">${statusChip(wk)}</span><span class="chev">›</span></button>`};
  const setup=`<details class="box"${Object.keys(S.stores).length?'':' open'}><summary><b>${S.owner?'Add stores and employees':'Upload employees'}</b></summary>${uploadBox().replace('<div class="box">','<div>')}
  ${S.owner?`<div style="margin-top:14px"><h3>Add one store</h3><div class="row"><input id="new-name" placeholder="Store name" style="flex:1;min-width:180px"><button class="btn pri" data-act="newStore">Add store</button></div></div>`:''}</details>`;
- return `<div class="row hubbar">${seg}<span class="sp"></span><button class="btn" data-act="editView">${mine?'Edit my stores':'Pick my stores'}</button></div>
+ return `${waitBox()}<div class="row hubbar">${seg}<span class="sp"></span><button class="btn" data-act="editView">${mine?'Edit my stores':'Pick my stores'}</button></div>
  ${all.length>8?`<input id="hubQ" class="srch" type="search" placeholder="Search ${all.length} stores" value="${esc(S.hubQ||'')}" autocomplete="off">`:''}
  ${f&&!L.length?'':''}${L.length?`<div class="slist">${L.map(row).join('')}</div>`:`<div class="empty">${all.length?(S.hubQ?'No store matches that search.':'None of your stores yet. Tap <b>Pick my stores</b>.'):'No stores yet. Upload your store list below.'}</div>`}
  ${S.as||!S.owner?'':setup}${S.as?'':`<p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}`}
@@ -475,7 +489,7 @@ function peopleView(){const ppl=people(),adm=ppl.filter(p=>p.admin),rm=ppl.filte
  const sec=(t,l,note)=>l.length?`<h3 style="margin:14px 0 4px">${t}</h3>${note?`<p class="note">${note}</p>`:''}<div class="list">${l.map(row).join('')}</div>`:'';
  return `<h2>People</h2><p class="note">Regional managers can open every store and choose their own <b>My stores</b> view. GMs only see the stores you check for them.</p>
  <div class="row" style="margin:10px 0"><button class="btn pri" data-act="editPerson" data-em="">+ Add person</button><button class="btn" data-act="csvPick" data-k="ppl">Upload CSV</button><button class="btn" data-act="tpl" data-k="ppl">Download template</button></div>
- ${sec('Admins',adm,'See and change everything, including this page.')}${sec('Regional managers',rm)}${sec('GMs and managers',gm)}
+ ${waitBox()}${sec('Admins',adm,'See and change everything, including this page.')}${sec('Regional managers',rm)}${sec('GMs and managers',gm)}
  ${ppl.length?'':'<div class="empty">No one added yet.</div>'}
  <p class="note">People CSV columns: Email, Name, Role (RM or GM), Stores (GMs only, store names split with ;).</p>
  <p class="note" style="text-align:center;margin:18px 0">Signed in as ${esc(ME)} · <button class="btn" data-act="signOut">Sign out</button></p>`}
@@ -483,7 +497,7 @@ function personForm(sh){const p=sh.d;
  return `<h2>${sh.isNew?'Add person':'Edit person'}</h2>
  <label class="lbl">Work email<input id="p-em" type="email" inputmode="email" value="${esc(p.email)}"${sh.isNew?'':' disabled'} autocomplete="off"></label>
  <label class="lbl">Name<input id="p-name" value="${esc(p.name||'')}" autocomplete="off"></label>
- ${p.admin?'<p class="note">Admins see every store and this page.</p>':`<div class="seg" style="margin:4px 0"><button class="${p.role==='rm'?'on':''}" data-act="pRole" data-v="rm">Regional manager</button><button class="${p.role==='gm'?'on':''}" data-act="pRole" data-v="gm">GM / manager</button></div>
+ ${p.admin?'<p class="note">Admins see every store and this page.</p>':`${S.realOwner?`<div class="seg" style="margin:4px 0"><button class="${p.role==='rm'?'on':''}" data-act="pRole" data-v="rm">Regional manager</button><button class="${p.role==='gm'?'on':''}" data-act="pRole" data-v="gm">GM / manager</button></div>`:''}
  ${p.role==='rm'?'<p class="note">Regional managers can open every store, add GMs, and upload employees. They pick their own <b>My stores</b> view.</p>':`<div class="lbl">Their stores<small>They only see what's checked.</small></div>${checklist(p.stores,sh.q)}`}`}
  <p class="note">They sign in at the scheduler link with <b>Create account</b> using this email. Changes take effect right away.</p>
  <div class="row"><button class="btn pri" data-act="savePerson">Save</button><button class="btn" data-act="close">Cancel</button><span class="sp"></span>${sh.isNew||p.admin?'':'<button class="btn del" data-act="delPerson">Remove</button>'}</div>
@@ -892,6 +906,10 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
  case 'delTO':{const s2=clone(st),e=(s2.roster||[]).find(x=>x.id===el.dataset.emp);if(!e)break;e.to=(e.to||[]).filter(t=>t.id!==el.dataset.id);saveStore(s2);toast('Time off removed');break}
  case 'goStore':S.sb=false;S.sbw=null;S.storeId=el.dataset.id;try{localStorage.setItem('sched.store',S.storeId)}catch(e){}S.tab='week';render();scrollTo(0,0);break;
  case 'editPerson':{const em=el.dataset.em,p=em&&people().find(x=>x.email===em);S.sheet={type:'person',isNew:!p,d:p?clone(p):{email:'',name:'',role:'gm',admin:false,stores:[]}};renderSheet();break}
+ case 'waitLoad':loadWaiting().then(()=>toast('Up to date'));break;
+ case 'waitAdd':{const em=el.dataset.em;S.sheet={type:'person',isNew:true,d:{email:em,name:'',role:'gm',admin:false,stores:[]},q:''};renderSheet();break}
+ case 'waitHide':case 'waitUnhide':{if(!S.realOwner)break;const em=el.dataset.em,hid=a==='waitHide'?[...new Set([...(S.waitHidden||[]),em])]:[];S.waitHidden=hid;render();
+  S.db.doc('app/waiting').set({hidden:hid}).then(()=>toast(a==='waitHide'?'Hidden':'Showing everyone again'),()=>toast("Couldn't save that. Try again"));break}
  case 'pRole':{pullPerson();S.sheet.d.role=el.dataset.v;renderSheet();break}
  case 'ckAll':{const sh=S.sheet;if(sh.type==='person')pullPerson();const l=sh.type==='person'?'stores':'sel',k=normName(sh.q||''),ids=Object.values(S.stores).filter(x=>!k||normName(x.name).includes(k)).map(x=>x.id);
   const cur=sh.type==='person'?sh.d.stores:sh.sel,next=el.dataset.on?[...new Set([...cur,...ids])]:cur.filter(i=>!ids.includes(i));sh.type==='person'?sh.d.stores=next:sh.sel=next;renderSheet();break}
@@ -913,7 +931,7 @@ document.addEventListener('click',ev=>{if(S.skipClick){S.skipClick=false;if(ev.t
   SB.from('members').upsert({email:em,store:st.id,role:'gm'}).then(({error})=>{if(error)toast("Couldn't add them");else{toast(em+' can now open '+st.name);loadMembers()}});break}
  case 'memDel':{const em=el.dataset.em;if(!confirm('Remove '+em+' from '+st.name+'?'))break;
   SB.from('members').delete().eq('email',em).eq('store',st.id).then(({error})=>{if(error)toast("Couldn't remove them");else{toast(em+' removed');loadMembers()}});break}
- case 'tab':if(el.dataset.k==='stores'&&S.sb){S.sb=false;S.sbw=null}S.tab=el.dataset.k;render();scrollTo(0,0);break;
+ case 'tab':if(el.dataset.k==='stores'&&S.sb){S.sb=false;S.sbw=null}S.tab=el.dataset.k;render();scrollTo(0,0);if(['stores','people'].includes(S.tab))loadWaiting();break;
  case 'day':S.day=+el.dataset.i;render();break;
  case 'wk':S.weekKey=keyOf(addDays(fromKey(S.weekKey),7*+el.dataset.n));subWeek();render();if(S.sb)loadSb();break;
  case 'close':S.sheet=null;renderSheet();break;
